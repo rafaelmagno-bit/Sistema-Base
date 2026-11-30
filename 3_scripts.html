@@ -21,11 +21,14 @@ function mostrarAba(aba) {
   if (perfilUsuarioGlobal) {
     validarEExecutarTrocaAba(aba, perfilUsuarioGlobal);
   } else {
-    // Se ainda não buscou o perfil do servidor, busca antes de mudar
     google.script.run
       .withSuccessHandler(function(perfil) {
         perfilUsuarioGlobal = perfil;
         validarEExecutarTrocaAba(aba, perfil);
+      })
+      .withFailureHandler(function(err) {
+        console.error("Erro ao obter perfil do usuário:", err);
+        alert("Erro ao validar permissão de acesso: " + err.message);
       })
       .getPerfilUsuario();
   }
@@ -680,20 +683,97 @@ function salvar() {
   const btn = document.getElementById("btnSalvar");
   btn.disabled = true;
 
+  // 🔹 1. Validação: Dados do Processo (Seção 1)
+  const tipo = document.getElementById("tipo").value.trim();
+  const processo = document.getElementById("processo").value.trim();
+  const data = document.getElementById("data").value.trim();
+  const ug = document.getElementById("ug").value.trim();
+  const uorg = document.getElementById("uorg").value.trim();
+
+  if (!tipo || !processo || !data || !ug || !uorg) {
+    alert("⚠️ [Seção 1 - Dados do Processo] Todos os campos são obrigatórios! Verifique se selecionou corretamente a UORG e a UG.");
+    btn.disabled = false;
+    return;
+  }
+
+  // 🔹 2. Validação: Detalhes Específicos (Seção 2 - Condicional)
+  const blocoEmpenho = document.getElementById("blocoEmpenho");
+  if (blocoEmpenho && !blocoEmpenho.classList.contains("hidden")) {
+    const empenho = document.getElementById("empenho").value.trim();
+    const ugEmpenho = document.getElementById("ugEmpenho").value.trim();
+    if (!empenho || !ugEmpenho) {
+      alert("⚠️ [Seção 2 - Detalhes Específicos] Para este tipo de entrada, os campos 'Nº Empenho' e 'UG Empenho' são obrigatórios.");
+      btn.disabled = false;
+      return;
+    }
+  }
+
+  const blocoEdital = document.getElementById("blocoEdital");
+  if (blocoEdital && !blocoEdital.classList.contains("hidden")) {
+    const edital = document.getElementById("edital").value.trim();
+    const beneficiario = document.getElementById("beneficiario").value.trim();
+    const cpf = document.getElementById("cpf").value.trim();
+    const siape = document.getElementById("siape").value.trim();
+    if (!edital || !beneficiario || !cpf || !siape) {
+      alert("⚠️ [Seção 2 - Detalhes Específicos] Todos os campos do bloco Edital/Beneficiário são obrigatórios.");
+      btn.disabled = false;
+      return;
+    }
+  }
+
+  const blocoFade = document.getElementById("blocoFade");
+  if (blocoFade && !blocoFade.classList.contains("hidden")) {
+    const fade = document.getElementById("fade").value.trim();
+    if (!fade) {
+      alert("⚠️ [Seção 2 - Detalhes Específicos] O campo 'Projeto FADE' é obrigatório.");
+      btn.disabled = false;
+      return;
+    }
+  }
+
+  // 🔹 3. Validação: Dados do Corresponsável (Seção 3)
+  const nomeServidor = document.getElementById("nomeServidor").value.trim();
+  const cpfServidor = document.getElementById("cpfServidor").value.trim();
+  const siapeServidor = document.getElementById("siapeServidor").value.trim();
+  const emailServidor = document.getElementById("emailServidor").value.trim();
+  const telefoneServidor = document.getElementById("telefoneServidor").value.trim();
+
+  if (!nomeServidor || !cpfServidor || !siapeServidor || !emailServidor || !telefoneServidor) {
+    alert("⚠️ [Seção 3 - Dados do Corresponsável] Todos os campos do corresponsável são obrigatórios (Nome, CPF, SIAPE, E-mail e Telefone).");
+    btn.disabled = false;
+    return;
+  }
+
+  // 🔹 4. Processamento e Validação das Notas Fiscais e Itens
   const notas = [];
   const blocosNota = document.querySelectorAll(".nota-fiscal-bloco");
-  let erroMatematico = false;
 
-  blocosNota.forEach((bloco, idxNota) => {
-    const numeroNF = bloco.querySelector(".nf-numero").value;
-    const fornecedorNF = bloco.querySelector(".nf-fornecedor").value;
+  for (let idxNota = 0; idxNota < blocosNota.length; idxNota++) {
+    const bloco = blocosNota[idxNota];
+    const numeroNF = bloco.querySelector(".nf-numero").value.trim();
+    const fornecedorNF = bloco.querySelector(".nf-fornecedor").value.trim();
     const valorFreteNF = limparMoeda(bloco.querySelector(".nf-frete").value) || 0;
     const valorTotalNF = limparMoeda(bloco.querySelector(".nf-total").value) || 0;
-
-    const itensDaNota = [];
     const cards = bloco.querySelectorAll(".item-card");
-    
-    // 1. Calcular total de unidades na nota para o rateio unitário
+
+    // Se o usuário deixou o bloco de NF completamente em branco, ignora este bloco
+    if (!numeroNF && !fornecedorNF && valorTotalNF === 0 && cards.length === 0) {
+      continue;
+    }
+
+    if (!numeroNF || !fornecedorNF || valorTotalNF <= 0) {
+      alert(`⚠️ [Dados da Nota Fiscal] Verifique a Nota Fiscal #${idxNota + 1}. Os campos 'Nº Documento/NF', 'Fornecedor' e 'Vlr. Total NF' são obrigatórios.`);
+      btn.disabled = false;
+      return;
+    }
+
+    if (cards.length === 0) {
+      alert(`⚠️ A Nota Fiscal #${idxNota + 1} (${numeroNF}) não possui nenhum item cadastrado.`);
+      btn.disabled = false;
+      return;
+    }
+
+    // Calcula total de unidades na nota para o rateio unitário
     let totalUnidadesNaNota = 0;
     cards.forEach(card => {
       totalUnidadesNaNota += parseFloat(card.querySelector(".qtd").value) || 0;
@@ -701,17 +781,22 @@ function salvar() {
 
     const fretePorUnidade = totalUnidadesNaNota > 0 ? valorFreteNF / totalUnidadesNaNota : 0;
     let somaValidacaoItens = 0;
+    const itensDaNota = [];
 
-    // 2. Processar itens
-    cards.forEach((card, idxItem) => {
+    for (let idxItem = 0; idxItem < cards.length; idxItem++) {
+      const card = cards[idxItem];
       const qtd = parseFloat(card.querySelector(".qtd").value) || 0;
       const valorUnitOriginal = limparMoeda(card.querySelector(".valor").value) || 0;
-      
-      if (qtd <= 0 || valorUnitOriginal <= 0) return;
+
+      if (qtd <= 0 || valorUnitOriginal <= 0) {
+        alert(`⚠️ Na Nota Fiscal ${numeroNF}, o item #${idxItem + 1} possui quantidade ou valor inválido.`);
+        btn.disabled = false;
+        return;
+      }
 
       const valorUnitComRateio = valorUnitOriginal + fretePorUnidade;
-      const totalItemComFrete = valorUnitComRateio * qtd;
-      somaValidacaoItens += totalItemComFrete;
+      const totalItemComFrete = Math.round(valorUnitComRateio * qtd * 100) / 100;
+      somaValidacaoItens = Math.round((somaValidacaoItens + totalItemComFrete) * 100) / 100;
 
       const campoMaterial = card.querySelector(".cadmat-desc").value || "";
       const [cadmat, ...descArr] = campoMaterial.split(" - ");
@@ -722,208 +807,124 @@ function salvar() {
         cadmat: cadmat.trim(),
         desc: descricao.trim(),
         info: card.querySelector(".info").value,
-        marca: card.querySelector(".marca") ? card.querySelector(".marca").value : "", 
+        marca: card.querySelector(".marca") ? card.querySelector(".marca").value : "",
         conta: card.querySelector(".conta").value,
         qtd: qtd,
         valorUnitarioRateado: valorUnitComRateio,
         valorTotalItem: totalItemComFrete
       });
-    });
-
-    // =========================================================================
-    // 🔥 BLOCO DE VALIDAÇÃO DE CAMPOS OBRIGATÓRIOS
-    // =========================================================================
-    
-    // 🔹 1. Validação: Dados do Processo (Seção 1)
-    const tipo = document.getElementById("tipo").value.trim();
-    const processo = document.getElementById("processo").value.trim();
-    const data = document.getElementById("data").value.trim();
-    const ug = document.getElementById("ug").value.trim();       
-    const uorg = document.getElementById("uorg").value.trim();   
-
-    if (!tipo || !processo || !data || !ug || !uorg) {
-      alert("⚠️ [Seção 1 - Dados do Processo] Todos os campos são obrigatórios! Verifique se selecionou corretamente a UG e a UORG.");
-      btn.disabled = false;
-      return; 
     }
 
-    // 🔹 2. Validação: Detalhes Específicos (Seção 2 - Condicional)
-    const blocoEmpenho = document.getElementById("blocoEmpenho");
-    if (blocoEmpenho && !blocoEmpenho.classList.contains("hidden")) {
-      const empenho = document.getElementById("empenho").value.trim();
-      const ugEmpenho = document.getElementById("ugEmpenho").value.trim(); 
-      if (!empenho || !ugEmpenho) {
-        alert("⚠️ [Seção 2 - Detalhes Específicos] Para este tipo de entrada, os campos 'Nº Empenho' e 'UG Empenho' são obrigatórios.");
-        btn.disabled = false;
-        return;
-      }
-    }
-
-    const blocoEdital = document.getElementById("blocoEdital");
-    if (blocoEdital && !blocoEdital.classList.contains("hidden")) {
-      const edital = document.getElementById("edital").value.trim();
-      const beneficiario = document.getElementById("beneficiario").value.trim();
-      const cpf = document.getElementById("cpf").value.trim();
-      const siape = document.getElementById("siape").value.trim();
-      if (!edital || !beneficiario || !cpf || !siape) {
-        alert("⚠️ [Seção 2 - Detalhes Específicos] Todos os campos do bloco Edital/Beneficiário são obrigatórios.");
-        btn.disabled = false;
-        return;
-      }
-    }
-
-    const blocoFade = document.getElementById("blocoFade");
-    if (blocoFade && !blocoFade.classList.contains("hidden")) {
-      const fade = document.getElementById("fade").value.trim();
-      if (!fade) {
-        alert("⚠️ [Seção 2 - Detalhes Específicos] O campo 'Projeto FADE' é obrigatório.");
-        btn.disabled = false;
-        return;
-      }
-    }
-
-    // 🔹 3. Validação: Dados do Corresponsável (Seção 3)
-    const nomeServidor = document.getElementById("nomeServidor").value.trim();
-    const cpfServidor = document.getElementById("cpfServidor").value.trim();
-    const siapeServidor = document.getElementById("siapeServidor").value.trim();
-    const emailServidor = document.getElementById("emailServidor").value.trim();
-    const telefoneServidor = document.getElementById("telefoneServidor").value.trim();
-
-    if (!nomeServidor || !cpfServidor || !siapeServidor || !emailServidor || !telefoneServidor) {
-      alert("⚠️ [Seção 3 - Dados do Corresponsável] Todos os campos do corresponsável são obrigatórios (Nome, CPF, SIAPE, E-mail e Telefone).");
+    // Verificação de integridade matemática (tolerância de R$ 0,01 para dízimas de rateio)
+    if (Math.abs(somaValidacaoItens - valorTotalNF) > 0.01) {
+      abrirModal(
+        "Erro de Valor",
+        `Na NF ${numeroNF}, a soma dos itens c/ frete (${somaValidacaoItens.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}) ` +
+        `não bate com o Valor Total informado (${valorTotalNF.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}).`
+      );
       btn.disabled = false;
       return;
     }
 
-    // 🔹 4. Validação: Dados das Notas Fiscais e Itens (APENAS SE HOUVER BLOCOS DE NF)
-    const conteineresNF = document.querySelectorAll(".nota-fiscal-card, [id^='nf_']"); 
-    
-    // Se o usuário incluiu um card de nota na tela, nós validamos os campos dela
-    if (conteineresNF.length > 0) {
-      for (let i = 0; i < conteineresNF.length; i++) {
-        const nfCard = conteineresNF[i];
-        
-        const numDoc = nfCard.querySelector("[id^='numeroNota'], .input-num-doc");
-        const fornecedor = nfCard.querySelector("[id^='fornecedor'], .input-fornecedor");
-        const vlrTotalNf = nfCard.querySelector("[id^='valorTotalNota'], .input-vlr-total-nf");
+    notas.push({
+      numero: numeroNF,
+      fornecedor: fornecedorNF,
+      valorFrete: valorFreteNF,
+      valorTotalNota: valorTotalNF,
+      itens: itensDaNota
+    });
+  }
 
-        if (!numDoc || !numDoc.value.trim() || !fornecedor || !fornecedor.value.trim() || !vlrTotalNf || !vlrTotalNf.value.trim()) {
-          alert(`⚠️ [Dados da Nota Fiscal] Verifique a Nota Fiscal nº ${i+1}. Os campos 'Nº Documento', 'Fornecedor' e 'Vlr. Total NF' são obrigatórios.`);
-          btn.disabled = false;
-          return;
-        }
-
-        const linhasItens = nfCard.querySelectorAll(".item-linha, [id^='item_']"); 
-        if (linhasItens.length === 0) {
-          alert(`⚠️ A Nota Fiscal nº ${i+1} não possui nenhum item cadastrado.`);
-          btn.disabled = false;
-          return;
-        }
-
-        for (let j = 0; j < linhasItens.length; j++) {
-          const itemLinha = linhasItens[j];
-          
-          const cadmat = itemLinha.querySelector("[id^='cadmat'], .input-cadmat");
-          const qtd = itemLinha.querySelector("[id^='qtd'], .input-qtd");
-          const vlrUnitario = itemLinha.querySelector("[id^='valorUnit'], .input-vlr-unitario");
-
-          if (!cadmat || !cadmat.value.trim() || !qtd || !qtd.value.trim() || !vlrUnitario || !vlrUnitario.value.trim()) {
-            alert(`⚠️ [Itens da NF] Na Nota Fiscal nº ${i+1}, o Item nº ${j+1} está incompleto. Os campos 'CADMAT', 'Qtd' e 'Vlr. Unitário' são obrigatórios.`);
-            btn.disabled = false;
-            return;
-          }
-          
-          if (parseFloat(qtd.value) <= 0 || parseFloat(vlrUnitario.value.replace(/[^\d,.-]/g, '').replace(',', '.')) <= 0) {
-            alert(`⚠️ [Itens da NF] Na Nota Fiscal nº ${i+1}, o Item nº ${j+1} possui quantidade ou valor unitário inválido (deve ser maior que zero).`);
-            btn.disabled = false;
-            return;
-          }
-        }
-      }
-    }
-
-    // 3. Verificação de integridade matemática
-    if (itensDaNota.length > 0) {
-      if (somaValidacaoItens.toFixed(2) !== valorTotalNF.toFixed(2)) {
-        abrirModal("Erro de Valor", 
-          `Na NF ${numeroNF || (idxNota + 1)}, a soma dos itens c/ frete (${somaValidacaoItens.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}) ` +
-          `não bate com o Valor Total informado (${valorTotalNF.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}).`
-        );
-        erroMatematico = true;
-      }
-
-      notas.push({
-        numero: numeroNF,
-        fornecedor: fornecedorNF,
-        valorFrete: valorFreteNF,
-        valorTotalNota: valorTotalNF,
-        itens: itensDaNota
-      });
-    }
-  });
-
-  if (erroMatematico) { btn.disabled = false; return; }
-
-  // 4. Montagem do Objeto Final
+  // 5. Montagem do Objeto Final
   const dados = {
-    tipo: document.getElementById("tipo").value,
-    dataProcesso: document.getElementById("data").value,
-    processo: document.getElementById("processo").value,
-    ug: document.getElementById("ug").value,
-    uorg: document.getElementById("uorg").value,
+    tipo: tipo,
+    dataProcesso: data,
+    processo: processo,
+    ug: ug,
+    uorg: uorg,
     empenho: document.getElementById("empenho").value,
     ugEmpenho: document.getElementById("ugEmpenho").value,
     edital: document.getElementById("edital").value,
     beneficiario: document.getElementById("beneficiario").value,
     cpf: document.getElementById("cpf").value,
     siape: document.getElementById("siape").value,
-    fade: document.getElementById("fade").value, 
-    corresponsavel: document.getElementById("nomeServidor").value,
-    cpfCorresponsavel: document.getElementById("cpfServidor").value,
-    siapeCorresponsavel: document.getElementById("siapeServidor").value,
-    notas: notas 
+    fade: document.getElementById("fade").value,
+    corresponsavel: nomeServidor,
+    cpfCorresponsavel: cpfServidor,
+    siapeCorresponsavel: siapeServidor,
+    notas: notas
   };
 
-  // 🔴 A TRAVA DA NOTA OBRIGATÓRIA FOI REMOVIDA DAQUI! 🔴
+  // 6. Fluxo de Edição (quando vier de Consultar, Alterar ou Anular Entradas)
+  if (typeof sequencialEmEdicao !== "undefined" && sequencialEmEdicao) {
+    dados.sequencial = sequencialEmEdicao;
+    mostrarLoader();
 
-  // Dentro da função salvar() em 3_scripts.html, após montar o objeto `payload`:
-if (typeof sequencialEmEdicao !== "undefined" && sequencialEmEdicao) {
-  payload.sequencial = sequencialEmEdicao;
+    google.script.run
+      .withSuccessHandler(function(res) {
+        esconderLoader();
+        btn.disabled = false;
+        if (res.status === "ok") {
+          alert("✅ " + res.message);
+          sairModoEdicaoCadastro();
+          mostrarAba("gestaoEntradas");
+          pesquisarEntradas();
+        } else {
+          alert("❌ Erro ao atualizar: " + res.message);
+        }
+      })
+      .withFailureHandler(function(err) {
+        esconderLoader();
+        btn.disabled = false;
+        alert("Falha de comunicação: " + err.message);
+      })
+      .salvarEdicaoCompletaEntrada(dados);
 
-  google.script.run
-    .withSuccessHandler(function(res) {
-      esconderLoader();
-      btn.disabled = false;
-      if (res.status === "ok") {
-        alert("✅ " + res.message);
-        sairModoEdicaoCadastro();
-        mostrarAba('gestaoEntradas');
-        pesquisarEntradas();
-      } else {
-        alert("❌ Erro ao atualizar: " + res.message);
-      }
-    })
-    .withFailureHandler(function(err) {
-      esconderLoader();
-      btn.disabled = false;
-      alert("Falha de comunicação: " + err.message);
-    })
-    .salvarEdicaoCompletaEntrada(payload);
+    return;
+  }
 
-  return; // Interrompe para não criar um novo sequencial via salvarDados()
-}
-
+  // 7. Fluxo de Novo Cadastro
   mostrarLoader();
+
   google.script.run
     .withSuccessHandler(resp => {
-      esconderLoader();
-      btn.disabled = false;
-
       if (resp.status === "ok") {
+        const seqGerado = resp.primeiroSequencial;
+
+        // Gera e baixa o Comprovante em PDF
         gerarPDFComprovante(dados, resp);
-        abrirModal("Sucesso", "Cadastro realizado com sucesso! O comprovante em PDF foi gerado.");
-        limparFormulario();
+
+        // Busca e baixa automaticamente o arquivo .MAC
+        google.script.run
+          .withSuccessHandler(xmlMac => {
+            esconderLoader();
+            btn.disabled = false;
+
+            if (xmlMac && !String(xmlMac).startsWith("Erro")) {
+              const blobMac = new Blob([xmlMac], { type: "text/plain;charset=utf-8;" });
+              const urlMac = window.URL.createObjectURL(blobMac);
+              const linkMac = document.createElement("a");
+              linkMac.href = urlMac;
+              linkMac.download = `ENTRADA_SIADS_${seqGerado}.mac`;
+              document.body.appendChild(linkMac);
+              linkMac.click();
+              document.body.removeChild(linkMac);
+              window.URL.revokeObjectURL(urlMac);
+            }
+
+            limparFormulario();
+            exibirConfirmacaoTombamentoPosCadastro(seqGerado, true);
+          })
+          .withFailureHandler(() => {
+            esconderLoader();
+            btn.disabled = false;
+            limparFormulario();
+            exibirConfirmacaoTombamentoPosCadastro(seqGerado, false);
+          })
+          .gerarArquivoMAC(seqGerado);
       } else {
+        esconderLoader();
+        btn.disabled = false;
         abrirModal("Erro", resp.message);
       }
     })
@@ -933,6 +934,41 @@ if (typeof sequencialEmEdicao !== "undefined" && sequencialEmEdicao) {
       abrirModal("Erro", err.message);
     })
     .salvarDados(dados);
+}
+
+// =========================================================================
+// FUNÇÕES AUXILIARES DE CONFIRMAÇÃO E REDIRECIONAMENTO
+// =========================================================================
+function exibirConfirmacaoTombamentoPosCadastro(sequencial, macBaixado) {
+  const avisoMac = macBaixado
+    ? `⚙️ ENTRADA_SIADS_${sequencial}.mac baixado.`
+    : `⚠️ Arquivo .MAC não baixado automaticamente (disponível em Utilitários > Gerar TXT/MAC).`;
+
+  const mensagem =
+    `✅ Registro nº ${sequencial} salvo com sucesso!\n\n` +
+    `📄 Comprovante_${sequencial}.pdf baixado.\n` +
+    `${avisoMac}\n\n` +
+    `Deseja vincular o número do tombamento agora?`;
+
+  setTimeout(() => {
+    if (confirm(mensagem)) {
+      irParaVincularTombamento(sequencial);
+    }
+  }, 250);
+}
+
+function irParaVincularTombamento(sequencial) {
+  if (typeof mostrarAba === "function") {
+    mostrarAba("tombamento");
+  }
+
+  const inputSeq = document.getElementById("buscaSeqTombamento");
+  if (inputSeq) {
+    inputSeq.value = String(sequencial || "").trim();
+    if (typeof buscarSequencialTombamento === "function") {
+      buscarSequencialTombamento();
+    }
+  }
 }
 
 function sairModoEdicaoCadastro() {
@@ -1165,13 +1201,11 @@ function abrirModal(titulo, mensagem) {
   const overlay = document.getElementById("modalOverlay");
   const tituloEl = document.getElementById("modalTitulo");
   const msgEl = document.getElementById("modalMensagem");
-
   if (!overlay || !tituloEl || !msgEl) return;
 
-  tituloEl.innerText = titulo || "Aviso";
-  msgEl.innerText = mensagem || "";
-
-  // Remove a classe hidden para mostrar o modal
+  tituloEl.innerText = titulo;
+  msgEl.innerHTML = mensagem;
+  msgEl.style.lineHeight = "1.5";
   overlay.classList.remove("hidden");
 }
 
@@ -2113,115 +2147,327 @@ function finalizarMascaraProcesso(input) {
   }
 }
 
-/**
- * Gera e baixa o PDF do comprovante de entrada
- */
+// =========================================================================
+// FUNÇÃO COMPLETA gerarPDFComprovante(dados, resp) NO 3_scripts.html
+// =========================================================================
 function gerarPDFComprovante(dados, resp) {
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF();
-  const azulUFPE = [31, 78, 120];
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  // --- CABEÇALHO ---
-  doc.setFontSize(18);
-  doc.setTextColor(azulUFPE[0], azulUFPE[1], azulUFPE[2]);
-  doc.text("Comprovante de Entrada de Bens", 105, 15, { align: "center" });
+  // Paleta Institucional
+  const azulEscuro = [31, 78, 120];   // #1F4E78
+  const azulClaro = [238, 244, 250];  // #EEF4FA
+  const cinzaTexto = [55, 65, 81];    // #374151
+  const cinzaBorda = [209, 213, 219]; // #D1D5DB
+  const amareloFundo = [255, 251, 235];
+  const amareloBorda = [245, 158, 11];
+  const vermelhoFundo = [254, 242, 242];
+  const vermelhoBorda = [220, 38, 38];
 
-  // --- SUBTÍTULO: SEQUENCIAL EM DESTAQUE ---
-  // Aqui pegamos o sequencial que o servidor retornou (ex: 2026000001)
-  doc.setFontSize(14);
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
+
+  // Helpers de formatação
+  const processoFormatado = String(dados.processo || "-").trim();
+  const processoSemPontuacao = processoFormatado.replace(/[^0-9]/g, "");
+
+  const rawDataProc = dados.dataProcesso || dados.data || document.getElementById("data")?.value || "";
+  const dataDocFmt = rawDataProc
+    ? (rawDataProc.includes("-") ? rawDataProc.split("-").reverse().join("/") : rawDataProc)
+    : "-";
+  const agoraFmt = new Date().toLocaleString("pt-BR");
+
+  const ugTexto = document.getElementById("buscaUg")?.value || dados.ug || "-";
+  const uorgTexto = document.getElementById("buscaUorg")?.value || dados.uorg || "-";
+  const ugEmpenhoTexto = document.getElementById("buscaUgEmpenho")?.value || dados.ugEmpenho || "-";
+
+  const emailCorresp = document.getElementById("emailServidor")?.value || "-";
+  const telCorresp = document.getElementById("telefoneServidor")?.value || "-";
+
+  // --- CABEÇALHO MODERNO ---
+  doc.setFillColor(...azulEscuro);
+  doc.rect(0, 0, pageWidth, 28, "F");
+
+  doc.setTextColor(255, 255, 255);
   doc.setFont("helvetica", "bold");
-  doc.text(`REGISTRO Nº: ${resp.primeiroSequencial}`, 105, 23, { align: "center" });
-  
-  // Linha divisória
-  doc.setDrawColor(azulUFPE[0], azulUFPE[1], azulUFPE[2]);
-  doc.line(15, 28, 195, 28);
+  doc.setFontSize(14);
+  doc.text("COMPROVANTE DE ENTRADA DE BENS", margin, 12);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text("SISTEMA DE APOIO À GESTÃO PATRIMONIAL - UFPE", margin, 18);
+  doc.setFontSize(8);
+  doc.text(`Emitido em: ${agoraFmt}`, margin, 23.5);
+
+  // Badge do Sequencial à direita
+  const seqTexto = String(resp.primeiroSequencial || "-");
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(pageWidth - margin - 52, 6, 52, 16, 2, 2, "F");
+  doc.setTextColor(...azulEscuro);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("REGISTRO SEQUENCIAL", pageWidth - margin - 26, 11, { align: "center" });
+  doc.setFontSize(12);
+  doc.text(seqTexto, pageWidth - margin - 26, 18.5, { align: "center" });
+
+  let y = 35;
+
+  function desenharTituloSecao(titulo) {
+    doc.setFillColor(...azulClaro);
+    doc.setDrawColor(...azulEscuro);
+    doc.rect(margin, y, contentWidth, 6.5, "F");
+    doc.setLineWidth(0.6);
+    doc.line(margin, y, margin, y + 6.5);
+    doc.setTextColor(...azulEscuro);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text(titulo, margin + 3, y + 4.5);
+    y += 8;
+  }
 
   // --- SEÇÃO 1: DADOS DO PROCESSO ---
-  doc.setFontSize(11);
-  doc.setTextColor(0);
-  doc.text("1. DADOS DO PROCESSO", 15, 38);
-  
-  doc.setFontSize(9);
-  doc.setFont("helvetica", "normal");
-  let y = 45;
-  const dadosProcesso = [
-    ["Processo:", dados.processo, "Data:", dados.dataProcesso],
-    ["Tipo Entrada:", dados.tipo, "UG Registro:", dados.ug],
-    ["UORG Solicitante:", dados.uorg, "", ""]
-  ];
-  
-  dadosProcesso.forEach(linha => {
-    doc.setFont("helvetica", "bold"); doc.text(linha[0], 15, y);
-    doc.setFont("helvetica", "normal"); doc.text(linha[1], 45, y);
-    doc.setFont("helvetica", "bold"); doc.text(linha[2], 110, y);
-    doc.setFont("helvetica", "normal"); doc.text(linha[3], 135, y);
-    y += 6;
+  desenharTituloSecao("1. DADOS DO PROCESSO");
+
+  doc.autoTable({
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2 },
+    columnStyles: {
+      0: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 38 },
+      1: { cellWidth: 62 },
+      2: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 36 },
+      3: { cellWidth: "auto" }
+    },
+    body: [
+      [
+        "Nº Processo:",
+        `${processoFormatado}\n(SIADS: ${processoSemPontuacao || "-"})`,
+        "Tipo de Entrada:",
+        dados.tipo || "-"
+      ],
+      [
+        "Data do Doc/Proc:",
+        dataDocFmt,
+        "UG Registro:",
+        ugTexto
+      ],
+      [
+        "UORG Solicitante:",
+        { content: uorgTexto, colSpan: 3 }
+      ]
+    ]
   });
 
-  // --- SEÇÃO 2: DETALHES ESPECÍFICOS ---
-  y += 4;
-  doc.setFontSize(11);
-  doc.setFont("helvetica", "bold");
-  doc.setTextColor(azulUFPE[0], azulUFPE[1], azulUFPE[2]);
-  doc.text("2. DETALHES ESPECÍFICOS", 15, y);
-  
-  doc.setFontSize(9);
-  doc.setFont("helvetica", "normal");
-  doc.setTextColor(0);
-  y += 7;
+  y = doc.lastAutoTable.finalY + 5;
 
-  if (dados.empenho) {
-    doc.text(`Empenho: ${dados.empenho} | UG Empenho: ${dados.ugEmpenho}`, 15, y);
-    y += 6;
+  // --- SEÇÃO 2: DETALHES ESPECÍFICOS ---
+  const linhasDetalhes = [];
+  if (dados.empenho || dados.ugEmpenho) {
+    linhasDetalhes.push(["Nº Empenho:", dados.empenho || "-", "UG Empenho:", ugEmpenhoTexto]);
   }
-  if (dados.edital) {
-    doc.text(`Edital: ${dados.edital} | Beneficiário: ${dados.beneficiario} (CPF: ${dados.cpf})`, 15, y);
-    y += 6;
+  if (dados.edital || dados.beneficiario) {
+    linhasDetalhes.push(["Edital:", dados.edital || "-", "Beneficiário:", dados.beneficiario || "-"]);
+  }
+  if (dados.cpf || dados.siape) {
+    linhasDetalhes.push(["CPF Beneficiário:", dados.cpf || "-", "SIAPE Beneficiário:", dados.siape || "-"]);
   }
   if (dados.fade) {
-    doc.text(`TTP: ${dados.fade}`, 15, y);
-    y += 6;
+    linhasDetalhes.push(["Projeto FADE:", { content: dados.fade, colSpan: 3 }]);
   }
 
-  // --- TABELA DE ITENS (REMOVIDO A COLUNA SEQUENCIAL) ---
-  // Agora a tabela foca apenas nos detalhes dos bens, já que o Sequencial é geral.
-  const colunas = ["Item", "NF", "Material / Marca / Informação", "Qtd", "Vlr. Unit (c/ Frete)", "Total"];
-  const linhas = [];
+  if (linhasDetalhes.length > 0) {
+    desenharTituloSecao("2. DETALHES ESPECÍFICOS");
+    doc.autoTable({
+      startY: y,
+      margin: { left: margin, right: margin },
+      theme: "grid",
+      styles: { fontSize: 8.5, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2 },
+      columnStyles: {
+        0: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 38 },
+        1: { cellWidth: 62 },
+        2: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 36 },
+        3: { cellWidth: "auto" }
+      },
+      body: linhasDetalhes
+    });
+    y = doc.lastAutoTable.finalY + 5;
+  }
 
-  dados.notas.forEach(nota => {
-    nota.itens.forEach(item => {
-      linhas.push([
-        item.ordem, // Ex: 1, 2, 3...
-        nota.numero,
-        `${item.cadmat} - ${item.desc}\nMarca: ${item.marca}\nObs: ${item.info}`,
-        item.qtd,
-        item.valorUnitarioRateado.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }),
-        item.valorTotalItem.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+  // --- SEÇÃO 3: DADOS DO CORRESPONSÁVEL ---
+  desenharTituloSecao("3. DADOS DO CORRESPONSÁVEL");
+  doc.autoTable({
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2 },
+    columnStyles: {
+      0: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 38 },
+      1: { cellWidth: 62 },
+      2: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 36 },
+      3: { cellWidth: "auto" }
+    },
+    body: [
+      [
+        "Servidor:",
+        dados.corresponsavel || "-",
+        "SIAPE / CPF:",
+        `${dados.siapeCorresponsavel || "-"} / ${dados.cpfCorresponsavel || "-"}`
+      ],
+      [
+        "E-mail:",
+        emailCorresp,
+        "Telefone:",
+        telCorresp
+      ]
+    ]
+  });
+
+  y = doc.lastAutoTable.finalY + 5;
+
+  // --- SEÇÃO 4: NOTAS FISCAIS E RELAÇÃO DE BENS ---
+  desenharTituloSecao("4. NOTAS FISCAIS E RELAÇÃO DE BENS REGISTRADOS");
+
+  const linhasItensTabela = [];
+  let valorTotalGeral = 0;
+  let qtdTotalGeral = 0;
+  let contadorGlobalItem = 1;
+
+  (dados.notas || []).forEach(nf => {
+    const numNF = nf.numero || nf.numeroNF || "-";
+    const fornNF = nf.fornecedor ? ` (${nf.fornecedor})` : "";
+
+    (nf.itens || []).forEach(it => {
+      const qtd = Number(it.qtd || it.quantidade || 0);
+      // Compatível com salvar() (valorUnitarioRateado / valorTotalItem / desc)
+      const vlrUnitComFrete = Number(it.valorUnitarioRateado ?? it.valorUnitario ?? it.valorUnit ?? 0);
+      const subtotalItem = Number(it.valorTotalItem ?? it.valorTotal ?? (Math.round(vlrUnitComFrete * qtd * 100) / 100));
+
+      valorTotalGeral = Math.round((valorTotalGeral + subtotalItem) * 100) / 100;
+      qtdTotalGeral += qtd;
+
+      const descricaoMaterial = it.desc || it.descricao || "";
+      const detalhesMaterial = [
+        `${it.cadmat ? it.cadmat + " - " : ""}${descricaoMaterial}`,
+        it.marca ? `Marca: ${it.marca}` : "",
+        it.info ? `Obs: ${it.info}` : "",
+        it.conta ? `Conta: ${it.conta}` : ""
+      ].filter(Boolean).join("\n");
+
+      linhasItensTabela.push([
+        String(contadorGlobalItem++),
+        `${numNF}${fornNF}`,
+        detalhesMaterial,
+        String(qtd),
+        vlrUnitComFrete.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+        subtotalItem.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })
       ]);
     });
   });
 
   doc.autoTable({
-    startY: y + 5,
-    head: [colunas],
-    body: linhas,
-    headStyles: { fillColor: azulUFPE },
-    styles: { fontSize: 8 },
-    columnStyles: { 
-      0: { cellWidth: 12 }, // Item/Ordem
-      1: { cellWidth: 20 }, // NF
-      2: { cellWidth: 80 }  // Descrição grande
-    }
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    headStyles: { fillColor: azulEscuro, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 8, halign: "center" },
+    styles: { fontSize: 8, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2, valign: "middle" },
+    columnStyles: {
+      0: { halign: "center", cellWidth: 11 },
+      1: { halign: "center", cellWidth: 26 },
+      2: { halign: "left", cellWidth: "auto" },
+      3: { halign: "center", cellWidth: 12 },
+      4: { halign: "right", cellWidth: 27 },
+      5: { halign: "right", cellWidth: 28, fontStyle: "bold" }
+    },
+    head: [["Item", "Nº NF", "Material (CADMAT) / Especificações", "Qtd", "Vlr. Unit.\n(c/ Frete)", "Total"]],
+    body: linhasItensTabela
   });
 
-  // --- RODAPÉ FINANCEIRO ---
-  const finalY = doc.lastAutoTable.finalY + 10;
-  doc.setFontSize(12);
-  doc.setFont("helvetica", "bold");
-  doc.text(`VALOR TOTAL GERAL: ${document.getElementById("valorTotal").innerText}`, 195, finalY, { align: "right" });
+  y = doc.lastAutoTable.finalY + 3;
 
-  // Salva com o nome do Sequencial para facilitar a busca no PC
-  doc.save(`Comprovante_${resp.primeiroSequencial}.pdf`);
+  // Box de Total Geral
+  doc.setFillColor(...azulClaro);
+  doc.setDrawColor(...azulEscuro);
+  doc.roundedRect(margin, y, contentWidth, 9, 1.5, 1.5, "FD");
+  doc.setTextColor(...azulEscuro);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.text(`Quantidade Total de Bens: ${qtdTotalGeral} un.`, margin + 4, y + 6);
+  doc.text(
+    `VALOR TOTAL GERAL: ${valorTotalGeral.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`,
+    pageWidth - margin - 4,
+    y + 6,
+    { align: "right" }
+  );
+
+  y += 14;
+
+  // --- SEÇÃO 5: ORIENTAÇÕES PARA IMPLANTAÇÃO NO SIADS ---
+  const alturaBlocoOrientacoes = 66;
+  if (y + alturaBlocoOrientacoes > pageHeight - 12) {
+    doc.addPage();
+    y = 16;
+  }
+
+  // Quadro de Passo a Passo SIADS
+  doc.setFillColor(...amareloFundo);
+  doc.setDrawColor(...amareloBorda);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, y, contentWidth, 43, 2, 2, "FD");
+
+  doc.setTextColor(146, 64, 14);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9);
+  doc.text("ORIENTAÇÕES PARA EXECUÇÃO DA MACRO E IMPLANTAÇÃO NO SIADS", margin + 3.5, y + 5.5);
+
+  doc.setTextColor(55, 65, 81);
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+
+  const passosSiads = [
+    `1. No SIADS (tela preta), selecione o arquivo baixado (ENTRADA_SIADS_${seqTexto}.mac) clicando no botão "Reproduzir macro" ou acessando o menu: Ações > Macro > Executar Macro.`,
+    `2. Após finalizar a execução da macro, abra a impressora no painel de controle do SIADS e informe o código da impressora na tela preta para gerar o Relatório de Entradas da UORG (que conterá os números de tombamento dos bens).`,
+    `3. Em seguida, acesse o caminho: Patrim > Entrada > Incluir Entrada > Implantar UORG, informe os dados necessários e realize a implantação dos bens registrados.`,
+    `4. Após concluir a implantação, gere o Termo de Responsabilidade no SIADS e anexe-o ao processo administrativo.`
+  ];
+
+  let yTexto = y + 10.5;
+  passosSiads.forEach(passo => {
+    const linhasQuebradas = doc.splitTextToSize(passo, contentWidth - 7);
+    doc.text(linhasQuebradas, margin + 3.5, yTexto);
+    yTexto += linhasQuebradas.length * 3.8 + 1.5;
+  });
+
+  y += 46;
+
+  // Quadro de Lembretes Obrigatórios
+  doc.setFillColor(...vermelhoFundo);
+  doc.setDrawColor(...vermelhoBorda);
+  doc.setLineWidth(0.4);
+  doc.roundedRect(margin, y, contentWidth, 18, 2, 2, "FD");
+
+  doc.setTextColor(153, 27, 27);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(8.5);
+  doc.text("LEMBRETES IMPORTANTES:", margin + 3.5, y + 5.5);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
+  const lembretes = [
+    "• Lembre-se de informar os números dos tombamentos gerados no Sistema Interno (aba Registro > Vincular Tombamentos).",
+    "• Ao finalizar o cadastro e a implantação, confira se todos os documentos (Nota Fiscal, Comprovante e Termo de Responsabilidade) foram anexados ao processo."
+  ];
+  let yLembrete = y + 10;
+  lembretes.forEach(lemb => {
+    const linhasLemb = doc.splitTextToSize(lemb, contentWidth - 7);
+    doc.text(linhasLemb, margin + 3.5, yLembrete);
+    yLembrete += linhasLemb.length * 3.8;
+  });
+
+  // Salva o PDF com o nome do Sequencial
+  doc.save(`Comprovante_${seqTexto}.pdf`);
 }
 
 function atualizarResumoTotal() {
