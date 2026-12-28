@@ -37,22 +37,28 @@ function getRelatorioRMB(filtros) {
 
     const range = aba.getDataRange();
     const dados = range.getValues();
-    // Captura os dados exatamente como estão formatados/visíveis na planilha
     const dadosTexto = range.getDisplayValues();
 
-    if (dados.length <= 1) return { sucesso: true, dadosAgrupados: {} };
+    if (dados.length <= 2) return { sucesso: true, dadosAgrupados: {} };
 
     const mesFiltro = parseInt(filtros.mes) - 1; // JavaScript usa meses de 0 a 11
     const anoFiltro = parseInt(filtros.ano);
+    const idxStatus = (typeof COL !== "undefined" && COL.STATUS !== undefined) ? COL.STATUS : 32;
 
     const linhasFiltradas = [];
-    
-    for (let i = 1; i < dados.length; i++) {
+
+    // Inicia em i = 2 para pular as duas linhas de cabeçalho da aba ENTRADA
+    for (let i = 2; i < dados.length; i++) {
       const r = dados[i];
-      const rTexto = dadosTexto[i]; // Linha correspondente em formato de texto visível
-      
+      const rTexto = dadosTexto[i];
+
+      // Ignora registros cuja coluna AG (STATUS) indique anulação
+      const statusRegistro = String(r[idxStatus] || rTexto[idxStatus] || "").trim().toUpperCase();
+      if (statusRegistro.startsWith("ANULADO")) {
+        continue;
+      }
+
       let dataReg = r[COL.DATA_REGISTRO];
-      
       if (!(dataReg instanceof Date)) {
         continue; // Ignora linhas sem data válida
       }
@@ -63,24 +69,20 @@ function getRelatorioRMB(filtros) {
         // Tratamento numérico blindado para o Total do Item
         let valorBruto = r[COL.TOTAL_ITEM_COM_FRETE];
         let totalItem = 0;
-
         if (typeof valorBruto === "number") {
           totalItem = valorBruto;
         } else if (valorBruto) {
           let vStr = String(valorBruto).trim();
-          
           if (vStr.includes("R$") || (vStr.includes(",") && vStr.includes("."))) {
             vStr = vStr.replace(/R\$/g, "").replace(/\s/g, "");
-            vStr = vStr.replace(/\./g, ""); // Remove pontos de milhar
-            vStr = vStr.replace(",", ".");  // Troca vírgula decimal por ponto
+            vStr = vStr.replace(/\./g, "");
+            vStr = vStr.replace(",", ".");
           } else if (vStr.includes(",") && !vStr.includes(".")) {
             vStr = vStr.replace(",", ".");
           }
-          
           totalItem = parseFloat(vStr) || 0;
         }
 
-        // Pega o número do documento/NF a partir do texto visível na planilha
         let docNF = String(rTexto[COL.NF_NUMERO] || "").trim();
 
         linhasFiltradas.push({
@@ -116,7 +118,6 @@ function getRelatorioRMB(filtros) {
     });
 
     return { sucesso: true, dadosAgrupados: dadosAgrupados };
-
   } catch (e) {
     console.log("Erro ao gerar Relatório RMB: " + e.message);
     return { sucesso: false, message: e.message };

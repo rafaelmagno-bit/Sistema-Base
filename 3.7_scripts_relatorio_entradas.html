@@ -1,0 +1,358 @@
+<script>
+  let dadosUltimoRelatorioEntradas = null;
+  let filtrosOpcoesCarregadasEntradas = false;
+
+  function inicializarRelatorioEntradasGerencial() {
+    // Define o período padrão como Mês Atual caso os campos estejam vazios
+    if (!document.getElementById("relEntDataInicio").value) {
+      aplicarAtalhoPeriodoEntradas("mesAtual");
+    }
+
+    if (!filtrosOpcoesCarregadasEntradas) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (!res || !res.sucesso) return;
+          filtrosOpcoesCarregadasEntradas = true;
+
+          const selConta = document.getElementById("relEntConta");
+          selConta.innerHTML = '<option value="">Todas as Contas</option>';
+          (res.contas || []).forEach(c => {
+            const opt = document.createElement("option");
+            opt.value = c.codigo;
+            opt.textContent = c.label;
+            selConta.appendChild(opt);
+          });
+
+          const selUg = document.getElementById("relEntUg");
+          selUg.innerHTML = '<option value="">Todas as UGs</option>';
+          (res.ugs || []).forEach(ug => {
+            const opt = document.createElement("option");
+            opt.value = ug;
+            opt.textContent = ug;
+            selUg.appendChild(opt);
+          });
+
+          const selTipo = document.getElementById("relEntTipo");
+          selTipo.innerHTML = '<option value="">Todos os Tipos</option>';
+          (res.tipos || []).forEach(tp => {
+            const opt = document.createElement("option");
+            opt.value = tp;
+            opt.textContent = tp;
+            selTipo.appendChild(opt);
+          });
+        })
+        .obterOpcoesFiltroRelatorioEntradas();
+    }
+  }
+
+  function aplicarAtalhoPeriodoEntradas(tipo) {
+    const hoje = new Date();
+    let inicio, fim;
+
+    const fmtIso = (dt) => {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    };
+
+    if (tipo === "mesAtual") {
+      inicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+      fim = hoje;
+    } else if (tipo === "mesAnterior") {
+      inicio = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+      fim = new Date(hoje.getFullYear(), hoje.getMonth(), 0);
+    } else if (tipo === "trimestre") {
+      inicio = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 90);
+      fim = hoje;
+    } else if (tipo === "anoAtual") {
+      inicio = new Date(hoje.getFullYear(), 0, 1);
+      fim = hoje;
+    }
+
+    document.getElementById("relEntDataInicio").value = fmtIso(inicio);
+    document.getElementById("relEntDataFim").value = fmtIso(fim);
+  }
+
+  function limparFiltrosRelatorioEntradas() {
+    aplicarAtalhoPeriodoEntradas("mesAtual");
+    document.getElementById("relEntConta").value = "";
+    document.getElementById("relEntUg").value = "";
+    document.getElementById("relEntTipo").value = "";
+    document.getElementById("relEntSituacao").value = "ATIVOS";
+    document.getElementById("relEntBusca").value = "";
+    document.getElementById("filtroRapidoTabelaEntradas").value = "";
+    document.getElementById("containerResultadosRelEntradas").classList.add("hidden");
+    document.getElementById("btnExportarEntradasExcel").disabled = true;
+    document.getElementById("btnImprimirEntradasPdf").disabled = true;
+    dadosUltimoRelatorioEntradas = null;
+  }
+
+  function formatarMoedaEntradas(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function escaparHtmlEntradas(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function buscarRelatorioGerencialEntradas() {
+    const dataInicio = document.getElementById("relEntDataInicio").value;
+    const dataFim = document.getElementById("relEntDataFim").value;
+
+    if (!dataInicio || !dataFim) {
+      alert("Selecione a Data Inicial e a Data Final para gerar o relatório.");
+      return;
+    }
+    if (dataInicio > dataFim) {
+      alert("A Data Inicial não pode ser maior que a Data Final.");
+      return;
+    }
+
+    const filtros = {
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+      conta: document.getElementById("relEntConta").value,
+      ug: document.getElementById("relEntUg").value,
+      tipo: document.getElementById("relEntTipo").value,
+      situacao: document.getElementById("relEntSituacao").value,
+      busca: document.getElementById("relEntBusca").value
+    };
+
+    const btn = document.getElementById("btnGerarRelatorioEntradas");
+    const textoOriginal = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = "⏳ Processando...";
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        btn.disabled = false;
+        btn.innerHTML = textoOriginal;
+
+        if (!res || !res.sucesso) {
+          alert(res ? res.message : "Erro ao gerar relatório.");
+          return;
+        }
+
+        dadosUltimoRelatorioEntradas = res;
+        renderizarRelatorioGerencialEntradas(res, filtros);
+      })
+      .withFailureHandler(function(err) {
+        btn.disabled = false;
+        btn.innerHTML = textoOriginal;
+        alert("Falha na comunicação com o servidor: " + err.message);
+      })
+      .gerarRelatorioGerencialEntradas(filtros);
+  }
+
+  function renderizarRelatorioGerencialEntradas(res, filtros) {
+    const container = document.getElementById("containerResultadosRelEntradas");
+    container.classList.remove("hidden");
+
+    const fmtDataBr = (iso) => iso.split("-").reverse().join("/");
+    document.getElementById("lblPeriodoRelEntradas").textContent = `${fmtDataBr(filtros.dataInicio)} a ${fmtDataBr(filtros.dataFim)}`;
+
+    const descFiltros = [];
+    if (filtros.conta) descFiltros.push(`Conta: ${filtros.conta}`);
+    if (filtros.ug) descFiltros.push(`UG: ${filtros.ug}`);
+    if (filtros.tipo) descFiltros.push(`Tipo: ${filtros.tipo}`);
+    if (filtros.situacao !== "ATIVOS") descFiltros.push(`Situação: ${filtros.situacao}`);
+    if (filtros.busca) descFiltros.push(`Busca: "${filtros.busca}"`);
+    document.getElementById("lblFiltrosRelEntradas").textContent = descFiltros.length ? descFiltros.join(" | ") : "Todas as entradas ativas";
+
+    // 1. Preenche KPIs
+    const k = res.kpis;
+    const qtdProc = Number(k.qtdProcessos) || 0;
+    document.getElementById("kpiEntValorTotal").textContent = formatarMoedaEntradas(k.valorTotal);
+    document.getElementById("kpiEntSubProcessos").textContent = `${k.qtdSequenciais} sequenciais distintos`;
+    document.getElementById("kpiEntQtdProcessos").textContent = `${qtdProc.toLocaleString("pt-BR")} ${qtdProc === 1 ? "processo" : "processos"}`;
+    document.getElementById("kpiEntSubSequenciais").textContent = `${k.qtdSequenciais} ${k.qtdSequenciais === 1 ? "sequencial registrado" : "sequenciais registrados"}`;
+    document.getElementById("kpiEntQtdItens").textContent = `${k.qtdItens.toLocaleString("pt-BR")} un.`;
+    document.getElementById("kpiEntQtdLinhas").textContent = `${k.qtdRegistros} itens lançados`;
+    document.getElementById("kpiEntTicketMedio").textContent = formatarMoedaEntradas(k.ticketMedio);
+    document.getElementById("kpiEntRegularizado").textContent = `${k.percRegularizado.toFixed(1)}%`;
+    document.getElementById("kpiEntPendencias").textContent = `${k.pendTombo} sem tombo | ${k.pendNl} sem NL`;
+
+    // 2. Resumo por Conta Contábil
+    const tbodyContas = document.getElementById("tbodyResumoContasEntradas");
+    if (!res.resumoContas.length) {
+      tbodyContas.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">Sem dados para o período.</td></tr>';
+    } else {
+      tbodyContas.innerHTML = res.resumoContas.map(c => `
+        <tr>
+          <td class="fw-bold">${escaparHtmlEntradas(c.conta)}</td>
+          <td class="text-center">${c.registros}</td>
+          <td class="text-center">${c.qtdItens.toLocaleString("pt-BR")}</td>
+          <td class="text-end fw-bold">${formatarMoedaEntradas(c.valorTotal)}</td>
+          <td class="text-end text-muted">${c.percentual.toFixed(1)}%</td>
+        </tr>
+      `).join("") + `
+        <tr class="table-secondary fw-bold">
+          <td>TOTAL GERAL</td>
+          <td class="text-center">${k.qtdRegistros}</td>
+          <td class="text-center">${k.qtdItens.toLocaleString("pt-BR")}</td>
+          <td class="text-end">${formatarMoedaEntradas(k.valorTotal)}</td>
+          <td class="text-end">100,0%</td>
+        </tr>
+      `;
+    }
+
+    // 3. Resumo por Tipo de Entrada
+    const tbodyTipos = document.getElementById("tbodyResumoTiposEntradas");
+    if (!res.resumoTipos.length) {
+      tbodyTipos.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Sem dados para o período.</td></tr>';
+    } else {
+      tbodyTipos.innerHTML = res.resumoTipos.map(t => `
+        <tr>
+          <td class="fw-bold">${escaparHtmlEntradas(t.tipo)}</td>
+          <td class="text-center">${t.qtdItens.toLocaleString("pt-BR")}</td>
+          <td class="text-end fw-bold">${formatarMoedaEntradas(t.valorTotal)}</td>
+          <td class="text-end text-muted">${t.percentual.toFixed(1)}%</td>
+        </tr>
+      `).join("");
+    }
+
+    // 4. Tabela Analítica
+    document.getElementById("filtroRapidoTabelaEntradas").value = "";
+    renderizarLinhasAnaliticasEntradas(res.itens);
+
+    const temItens = res.itens.length > 0;
+    document.getElementById("btnExportarEntradasExcel").disabled = !temItens;
+    document.getElementById("btnImprimirEntradasPdf").disabled = !temItens;
+  }
+
+  function renderizarLinhasAnaliticasEntradas(lista) {
+    const tbody = document.getElementById("tbodyAnaliticoRelEntradas");
+    document.getElementById("contadorLinhasRelEntradas").textContent = lista.length;
+
+    if (!lista.length) {
+      tbody.innerHTML = '<tr><td colspan="13" class="text-center text-muted py-4">Nenhuma entrada encontrada com os filtros informados.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map(item => {
+      let badgeStatus = "";
+      if (item.status === "ANULADO") {
+        badgeStatus = '<span class="badge-pend badge-anulado">ANULADO</span>';
+      } else {
+        const bTombo = item.tombo
+          ? `<span class="badge-pend badge-ok" title="Tombo: ${escaparHtmlEntradas(item.tombo)}">Tombo OK</span>`
+          : '<span class="badge-pend badge-warn">Sem Tombo</span>';
+        const bNl = item.nl
+          ? `<span class="badge-pend badge-ok" title="NL: ${escaparHtmlEntradas(item.nl)}">NL: ${escaparHtmlEntradas(item.nl)}</span>`
+          : '<span class="badge-pend badge-warn">Sem NL</span>';
+        badgeStatus = `<div class="d-flex flex-column gap-1">${bTombo}${bNl}</div>`;
+      }
+
+      const docRef = [item.empenho ? `Emp: ${item.empenho}` : "", item.nf ? `NF: ${item.nf}` : ""]
+        .filter(Boolean)
+        .join("<br>") || "-";
+
+      return `
+        <tr>
+          <td class="text-nowrap">${escaparHtmlEntradas(item.dataRegistro)}</td>
+          <td class="fw-bold text-nowrap">${escaparHtmlEntradas(item.sequencial)}</td>
+          <td class="text-nowrap">${escaparHtmlEntradas(item.processo)}</td>
+          <td>${escaparHtmlEntradas(item.tipo)}</td>
+          <td class="text-nowrap">${escaparHtmlEntradas(item.ug)}</td>
+          <td class="fw-bold text-nowrap">${escaparHtmlEntradas(item.conta)}</td>
+          <td>${escaparHtmlEntradas(item.fornecedor || "-")}</td>
+          <td style="font-size: 11px;">${docRef}</td>
+          <td>${escaparHtmlEntradas(item.descricao)}</td>
+          <td class="text-center">${item.qtd.toLocaleString("pt-BR")}</td>
+          <td class="text-end text-nowrap">${formatarMoedaEntradas(item.valorUnit)}</td>
+          <td class="text-end fw-bold text-nowrap">${formatarMoedaEntradas(item.valorTotal)}</td>
+          <td class="text-center">${badgeStatus}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function filtrarTabelaAnaliticaEntradasLocal() {
+    if (!dadosUltimoRelatorioEntradas) return;
+    const termo = document.getElementById("filtroRapidoTabelaEntradas").value.trim().toLowerCase();
+    if (!termo) {
+      renderizarLinhasAnaliticasEntradas(dadosUltimoRelatorioEntradas.itens);
+      return;
+    }
+
+    const filtrados = dadosUltimoRelatorioEntradas.itens.filter(i => {
+      const texto = `${i.dataRegistro} ${i.sequencial} ${i.processo} ${i.tipo} ${i.ug} ${i.conta} ${i.fornecedor} ${i.empenho} ${i.nf} ${i.descricao} ${i.tombo} ${i.nl}`.toLowerCase();
+      return texto.includes(termo);
+    });
+    renderizarLinhasAnaliticasEntradas(filtrados);
+  }
+
+  function exportarRelatorioEntradasExcel() {
+    if (!dadosUltimoRelatorioEntradas || !dadosUltimoRelatorioEntradas.itens.length) return;
+
+    const periodo = document.getElementById("lblPeriodoRelEntradas").textContent;
+    let htmlExcel = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"></head>
+      <body>
+        <h3>Relatório Gerencial de Entradas - Período: ${periodo}</h3>
+        <table border="1">
+          <thead>
+            <tr style="background:#1F4E78; color:#FFFFFF; font-weight:bold;">
+              <th>Data Registro</th>
+              <th>Sequencial</th>
+              <th>Processo</th>
+              <th>Tipo Entrada</th>
+              <th>UG</th>
+              <th>Conta Contábil</th>
+              <th>Fornecedor / Origem</th>
+              <th>Empenho</th>
+              <th>Nota Fiscal</th>
+              <th>Descrição do Bem</th>
+              <th>Quantidade</th>
+              <th>Valor Unitário</th>
+              <th>Valor Total</th>
+              <th>Tombamento</th>
+              <th>NL</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody>
+    `;
+
+    dadosUltimoRelatorioEntradas.itens.forEach(i => {
+      htmlExcel += `
+        <tr>
+          <td>${escaparHtmlEntradas(i.dataRegistro)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.sequencial)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.processo)}</td>
+          <td>${escaparHtmlEntradas(i.tipo)}</td>
+          <td>${escaparHtmlEntradas(i.ug)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.conta)}</td>
+          <td>${escaparHtmlEntradas(i.fornecedor)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.empenho)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.nf)}</td>
+          <td>${escaparHtmlEntradas(i.descricao)}</td>
+          <td>${String(i.qtd).replace(".", ",")}</td>
+          <td>${i.valorUnit.toFixed(2).replace(".", ",")}</td>
+          <td>${i.valorTotal.toFixed(2).replace(".", ",")}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.tombo)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlEntradas(i.nl)}</td>
+          <td>${escaparHtmlEntradas(i.status)}</td>
+        </tr>
+      `;
+    });
+
+    htmlExcel += "</tbody></table></body></html>";
+
+    const blob = new Blob(["\ufeff" + htmlExcel], { type: "application/vnd.ms-excel;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Relatorio_Gerencial_Entradas_${periodo.replace(/\//g, "-").replace(/\s+/g, "_")}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+</script>

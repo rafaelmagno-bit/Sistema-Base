@@ -1,0 +1,331 @@
+<script>
+  let dashDadosCache = null;
+  let dashUgsCarregadas = false;
+  let dashCharts = { evolucao: null, tipoEntrada: null, topUgs: null, tipoMov: null };
+
+  const DASH_MESES_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
+  const DASH_PALETA = ["#1F4E78", "#28a745", "#17a2b8", "#f59e0b", "#6f42c1", "#dc3545", "#20c997", "#fd7e14", "#6c757d", "#0d6efd"];
+
+  function inicializarDashboardExecutivo() {
+    const selAno = document.getElementById("dashFiltroAno");
+    if (selAno && selAno.options.length === 0) {
+      const anoAtual = new Date().getFullYear();
+      for (let a = anoAtual; a >= anoAtual - 4; a--) {
+        const opt = document.createElement("option");
+        opt.value = a;
+        opt.textContent = a;
+        selAno.appendChild(opt);
+      }
+    }
+    if (!dashDadosCache) {
+      carregarDashboardExecutivo();
+    }
+  }
+
+  function formatarMoedaDash(valor) {
+    return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function carregarDashboardExecutivo() {
+    const ano = document.getElementById("dashFiltroAno").value || new Date().getFullYear();
+    const mes = document.getElementById("dashFiltroMes").value || "TODOS";
+    const ug  = document.getElementById("dashFiltroUg").value  || "TODAS";
+
+    const btn = document.getElementById("btnCarregarDash");
+    const status = document.getElementById("dashStatusMsg");
+    const conteudo = document.getElementById("dashConteudo");
+
+    btn.disabled = true;
+    document.getElementById("btnDashExcel").disabled = true;
+    document.getElementById("btnDashPdf").disabled = true;
+    status.style.display = "block";
+    conteudo.classList.add("hidden");
+
+    google.script.run
+      .withSuccessHandler(res => {
+        btn.disabled = false;
+        status.style.display = "none";
+
+        if (!res || !res.sucesso) {
+          alert("Erro ao carregar Dashboard: " + (res ? res.message : "Resposta inválida."));
+          return;
+        }
+
+        dashDadosCache = res;
+
+        // Preenche o combo de UGs na primeira carga
+        if (!dashUgsCarregadas && res.listaUgs && res.listaUgs.length > 0) {
+          const selUg = document.getElementById("dashFiltroUg");
+          res.listaUgs.forEach(u => {
+            const opt = document.createElement("option");
+            opt.value = u.codigo;
+            opt.textContent = u.label;
+            selUg.appendChild(opt);
+          });
+          dashUgsCarregadas = true;
+        }
+
+        renderizarDashboardExecutivo(res);
+        conteudo.classList.remove("hidden");
+        document.getElementById("btnDashExcel").disabled = false;
+        document.getElementById("btnDashPdf").disabled = false;
+      })
+      .withFailureHandler(err => {
+        btn.disabled = false;
+        status.style.display = "none";
+        alert("Falha de comunicação com o servidor: " + err.message);
+      })
+      .obterDadosDashboardExecutivo({ ano: ano, mes: mes, ug: ug });
+  }
+
+  function renderizarDashboardExecutivo(res) {
+    const k = res.kpis;
+    const selMes = document.getElementById("dashFiltroMes");
+    const mesTexto = selMes.options[selMes.selectedIndex].text;
+    const ugTexto = res.filtrosAplicados.ug === "TODAS" ? "Todas as UGs" : "UG " + res.filtrosAplicados.ug;
+
+    document.getElementById("dashSubtituloPeriodo").innerText =
+      `Referência: ${mesTexto} / ${res.filtrosAplicados.ano} • Escopo: ${ugTexto}`;
+
+    // KPIs
+    document.getElementById("kpiValorEntradas").innerText     = formatarMoedaDash(k.valorTotalEntradas);
+    document.getElementById("kpiProcessosEntradas").innerText = `${k.qtdProcessosEntradas} sequenciais / TRs`;
+    document.getElementById("kpiQtdBensEntradas").innerText   = k.qtdBensEntradas.toLocaleString("pt-BR");
+    document.getElementById("kpiQtdBensMov").innerText        = k.qtdBensMov.toLocaleString("pt-BR");
+    document.getElementById("kpiQtdDocsMov").innerText        = `${k.qtdDocsMov} documentos registrados`;
+    document.getElementById("kpiValorMov").innerText          = formatarMoedaDash(k.valorTotalMovimentado);
+    document.getElementById("kpiReaproveitados").innerText    = k.qtdBensReaproveitados.toLocaleString("pt-BR");
+    document.getElementById("kpiRecolhidos").innerText        = k.qtdBensRecolhidos.toLocaleString("pt-BR");
+
+    renderizarGraficosDashboard(res);
+    renderizarTabelasDashboard(res);
+  }
+
+  function destruirChartSeExistir(chave) {
+    if (dashCharts[chave]) {
+      dashCharts[chave].destroy();
+      dashCharts[chave] = null;
+    }
+  }
+
+  function renderizarGraficosDashboard(res) {
+    if (typeof Chart === "undefined") {
+      console.error("Chart.js não carregado no index.html.");
+      return;
+    }
+
+    // 1. Evolução Mensal (Barras R$ + Linha Qtd Mov)
+    destruirChartSeExistir("evolucao");
+    dashCharts.evolucao = new Chart(document.getElementById("chartDashEvolucao"), {
+      type: "bar",
+      data: {
+        labels: DASH_MESES_LABELS,
+        datasets: [
+          {
+            type: "bar",
+            label: "Valor Incorporado (R$)",
+            data: res.evolucaoMensal.map(m => Number(m.valorEntradas.toFixed(2))),
+            backgroundColor: "rgba(31, 78, 120, 0.85)",
+            yAxisID: "y"
+          },
+          {
+            type: "line",
+            label: "Bens Movimentados (Qtd)",
+            data: res.evolucaoMensal.map(m => m.qtdBensMov),
+            borderColor: "#f59e0b",
+            backgroundColor: "#f59e0b",
+            tension: 0.3,
+            yAxisID: "y1"
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        scales: {
+          y:  { type: "linear", position: "left", beginAtZero: true },
+          y1: { type: "linear", position: "right", beginAtZero: true, grid: { drawOnChartArea: false } }
+        }
+      }
+    });
+
+    // 2. Entradas por Tipo (Rosca)
+    destruirChartSeExistir("tipoEntrada");
+    dashCharts.tipoEntrada = new Chart(document.getElementById("chartDashTipoEntrada"), {
+      type: "doughnut",
+      data: {
+        labels: res.entradasPorTipo.map(t => t.tipo),
+        datasets: [{
+          data: res.entradasPorTipo.map(t => Number(t.valor.toFixed(2))),
+          backgroundColor: DASH_PALETA
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { position: "bottom" } }
+      }
+    });
+
+    // 3. Top 10 UGs por Valor Incorporado (Barras Horizontais)
+    const top10 = res.rankingUgs.filter(u => u.valorEntradas > 0).slice(0, 10);
+    destruirChartSeExistir("topUgs");
+    dashCharts.topUgs = new Chart(document.getElementById("chartDashTopUgs"), {
+      type: "bar",
+      data: {
+        labels: top10.map(u => u.nome),
+        datasets: [{
+          label: "Valor Incorporado (R$)",
+          data: top10.map(u => Number(u.valorEntradas.toFixed(2))),
+          backgroundColor: "#28a745"
+        }]
+      },
+      options: {
+        indexAxis: "y",
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } }
+      }
+    });
+
+    // 4. Movimentações por Tipo de Operação
+    destruirChartSeExistir("tipoMov");
+    dashCharts.tipoMov = new Chart(document.getElementById("chartDashTipoMov"), {
+      type: "bar",
+      data: {
+        labels: res.movPorTipo.map(m => m.tipo),
+        datasets: [{
+          label: "Bens Movimentados",
+          data: res.movPorTipo.map(m => m.bens),
+          backgroundColor: ["#17a2b8", "#f59e0b", "#28a745", "#6f42c1", "#1F4E78"]
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } }
+      }
+    });
+  }
+
+  function renderizarTabelasDashboard(res) {
+    // Tabela Contas
+    const tbContas = document.getElementById("dashTabelaContas");
+    const totalEnt = res.kpis.valorTotalEntradas || 1;
+    if (res.entradasPorConta.length === 0) {
+      tbContas.innerHTML = '<tr><td colspan="4" style="text-align:center; color:#777;">Sem entradas no período.</td></tr>';
+    } else {
+      tbContas.innerHTML = res.entradasPorConta.map(c => {
+        const pct = ((c.valor / totalEnt) * 100).toFixed(1);
+        return `<tr>
+          <td><b>${c.conta}</b></td>
+          <td style="text-align:center;">${c.qtd}</td>
+          <td style="text-align:right;">${formatarMoedaDash(c.valor)}</td>
+          <td style="text-align:right;">${pct}%</td>
+        </tr>`;
+      }).join("");
+    }
+
+    // Tabela UGs
+    const tbUgs = document.getElementById("dashTabelaUgs");
+    if (res.rankingUgs.length === 0) {
+      tbUgs.innerHTML = '<tr><td colspan="5" style="text-align:center; color:#777;">Sem dados no período.</td></tr>';
+    } else {
+      tbUgs.innerHTML = res.rankingUgs.map(u => `<tr>
+        <td><b>${u.nome}</b></td>
+        <td style="text-align:right;">${formatarMoedaDash(u.valorEntradas)}</td>
+        <td style="text-align:center;">${u.qtdBensEntradas}</td>
+        <td style="text-align:center;">${u.movOrigemBens}</td>
+        <td style="text-align:center;">${u.movDestinoBens}</td>
+      </tr>`).join("");
+    }
+  }
+
+  // =========================================================================
+  // 📥 EXPORTAÇÃO EXCEL (.xls)
+  // =========================================================================
+  function exportarDashboardExcel() {
+    if (!dashDadosCache) return;
+    const r = dashDadosCache;
+    let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>
+      <h3>DASHBOARD EXECUTIVO - ENTRADAS E MOVIMENTACOES (${r.filtrosAplicados.mes}/${r.filtrosAplicados.ano})</h3>
+      <table border="1">
+        <tr><th>Indicador</th><th>Valor</th></tr>
+        <tr><td>Valor Total Incorporado</td><td>${r.kpis.valorTotalEntradas.toFixed(2).replace('.', ',')}</td></tr>
+        <tr><td>Bens Incorporados</td><td>${r.kpis.qtdBensEntradas}</td></tr>
+        <tr><td>Bens Movimentados</td><td>${r.kpis.qtdBensMov}</td></tr>
+        <tr><td>Valor Movimentado (UGs)</td><td>${r.kpis.valorTotalMovimentado.toFixed(2).replace('.', ',')}</td></tr>
+        <tr><td>Reaproveitamento / Distribuicao</td><td>${r.kpis.qtdBensReaproveitados}</td></tr>
+        <tr><td>Recolhidos ao Deposito</td><td>${r.kpis.qtdBensRecolhidos}</td></tr>
+      </table><br>
+      <table border="1">
+        <tr><th>UG</th><th>Entradas (R$)</th><th>Bens Entradas</th><th>Mov. Origem (Bens)</th><th>Mov. Destino (Bens)</th></tr>
+        ${r.rankingUgs.map(u => `<tr>
+          <td>${u.nome}</td>
+          <td>${u.valorEntradas.toFixed(2).replace('.', ',')}</td>
+          <td>${u.qtdBensEntradas}</td>
+          <td>${u.movOrigemBens}</td>
+          <td>${u.movDestinoBens}</td>
+        </tr>`).join("")}
+      </table>
+    </body></html>`;
+
+    const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Dashboard_Executivo_${r.filtrosAplicados.ano}_${r.filtrosAplicados.mes}.xls`;
+    a.click();
+  }
+
+  // =========================================================================
+  // 📄 EXPORTAÇÃO PDF (usa jsPDF já carregado no index.html)
+  // =========================================================================
+  function exportarDashboardPDF() {
+    if (!dashDadosCache) return;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF("l", "mm", "a4");
+    const r = dashDadosCache;
+
+    doc.setFillColor(31, 78, 120);
+    doc.rect(0, 0, 297, 22, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(14);
+    doc.text("DASHBOARD EXECUTIVO DE ENTRADAS E MOVIMENTACOES - UFPE", 14, 11);
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    doc.text(document.getElementById("dashSubtituloPeriodo").innerText, 14, 17);
+
+    doc.autoTable({
+      startY: 28,
+      head: [["Valor Incorporado", "Bens Entr.", "Docs Mov.", "Bens Mov.", "Valor Mov. (UGs)", "Reaproveit.", "Recolhidos"]],
+      body: [[
+        formatarMoedaDash(r.kpis.valorTotalEntradas),
+        r.kpis.qtdBensEntradas,
+        r.kpis.qtdDocsMov,
+        r.kpis.qtdBensMov,
+        formatarMoedaDash(r.kpis.valorTotalMovimentado),
+        r.kpis.qtdBensReaproveitados,
+        r.kpis.qtdBensRecolhidos
+      ]],
+      headStyles: { fillColor: [31, 78, 120] },
+      styles: { fontSize: 9, halign: "center" }
+    });
+
+    doc.autoTable({
+      startY: doc.lastAutoTable.finalY + 8,
+      head: [["Unidade Gestora (UG)", "Valor Entradas (R$)", "Bens Entradas", "Saída Mov. (Bens)", "Receb. Mov. (Bens)"]],
+      body: r.rankingUgs.map(u => [
+        u.nome,
+        formatarMoedaDash(u.valorEntradas),
+        u.qtdBensEntradas,
+        u.movOrigemBens,
+        u.movDestinoBens
+      ]),
+      headStyles: { fillColor: [52, 73, 94] },
+      styles: { fontSize: 8.5 }
+    });
+
+    doc.save(`Dashboard_Executivo_${r.filtrosAplicados.ano}_${r.filtrosAplicados.mes}.pdf`);
+  }
+</script>

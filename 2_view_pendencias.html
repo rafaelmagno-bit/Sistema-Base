@@ -1,0 +1,268 @@
+<!-- ================= PENDÊNCIAS DE FECHAMENTO ================= -->
+<div id="abaPendenciasFechamento" class="hidden">
+  <style>
+    .pend-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: #7f1d1d;
+      color: #fff;
+      padding: 18px 22px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+    .pend-header h2 { margin: 0; font-size: 1.35rem; }
+    .pend-header small { color: #fecaca; }
+
+    .pend-filtros {
+      display: grid;
+      grid-template-columns: 130px 160px 1fr 190px auto;
+      gap: 12px;
+      align-items: end;
+    }
+    @media (max-width: 900px) {
+      .pend-filtros { grid-template-columns: 1fr; }
+    }
+
+    .pend-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .pend-kpi-card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 15px 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      border-left: 4px solid #dc3545;
+    }
+    .pend-kpi-card.amber { border-left-color: #f59e0b; }
+    .pend-kpi-card.blue  { border-left-color: #1F4E78; }
+    .pend-kpi-card.dark  { border-left-color: #343a40; }
+
+    .pend-kpi-label { font-size: 11px; text-transform: uppercase; color: #6c757d; font-weight: bold; }
+    .pend-kpi-valor { font-size: 1.45rem; font-weight: bold; color: #222; margin: 6px 0 2px 0; }
+    .pend-kpi-sub   { font-size: 11.5px; color: #777; }
+
+    .pend-badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: bold;
+      white-space: nowrap;
+    }
+    .pend-badge-red    { background: #fee2e2; color: #991b1b; }
+    .pend-badge-amber  { background: #fef3c7; color: #92400e; }
+    .pend-badge-green  { background: #dcfce7; color: #166534; }
+    .pend-badge-blue   { background: #dbeafe; color: #1e40af; }
+
+    .pend-btn-acao {
+      border: none;
+      border-radius: 4px;
+      padding: 5px 9px;
+      font-size: 11.5px;
+      font-weight: bold;
+      cursor: pointer;
+      color: #fff;
+      margin: 2px;
+    }
+    .pend-btn-tombo { background: #1F4E78; }
+    .pend-btn-nl    { background: #d97706; }
+    .pend-btn-mov   { background: #0d6efd; }
+
+    .pend-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+    }
+    .pend-table th {
+      padding: 7px 6px;
+      font-size: 11.5px;
+      white-space: nowrap;
+    }
+    .pend-table td {
+      padding: 6px 5px;
+      font-size: 11.5px;
+      vertical-align: middle;
+      word-break: break-word;
+    }
+    .pend-badges-stack,
+    .pend-acoes-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      align-items: center;
+    }
+    .pend-acoes-stack .pend-btn-acao {
+      width: 100%;
+      margin: 0;
+      padding: 4px 7px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+  </style>
+
+  <div class="pend-header">
+    <div>
+      <h2>🚨 Pendências de Fechamento (Sem NL / Sem Tombo)</h2>
+      <small>Auditoria de processos ativos aguardando tombamento ou lançamento de Nota de Lançamento (NL)</small>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button id="btnPendExcel" onclick="exportarPendenciasExcel()" disabled
+        style="background:#198754; color:#fff; border:none; border-radius:5px; padding:9px 14px; font-weight:bold; cursor:pointer;">
+        📥 Excel
+      </button>
+      <button id="btnPendPdf" onclick="exportarPendenciasPDF()" disabled
+        style="background:#1F4E78; color:#fff; border:none; border-radius:5px; padding:9px 14px; font-weight:bold; cursor:pointer;">
+        📄 PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- FILTROS -->
+  <div class="card">
+    <div class="pend-filtros">
+      <div>
+        <label for="pendFiltroAno">Ano</label>
+        <select id="pendFiltroAno"></select>
+      </div>
+      <div>
+        <label for="pendFiltroMes">Mês</label>
+        <select id="pendFiltroMes">
+          <option value="TODOS">Todos os Meses</option>
+          <option value="01">Janeiro</option>
+          <option value="02">Fevereiro</option>
+          <option value="03">Março</option>
+          <option value="04">Abril</option>
+          <option value="05">Maio</option>
+          <option value="06">Junho</option>
+          <option value="07">Julho</option>
+          <option value="08">Agosto</option>
+          <option value="09">Setembro</option>
+          <option value="10">Outubro</option>
+          <option value="11">Novembro</option>
+          <option value="12">Dezembro</option>
+        </select>
+      </div>
+      <div>
+        <label for="pendFiltroUg">Unidade Gestora (UG)</label>
+        <select id="pendFiltroUg">
+          <option value="TODAS">Todas as UGs</option>
+        </select>
+      </div>
+      <div>
+        <label for="pendFiltroTipo">Filtrar Pendência (Entradas)</label>
+        <select id="pendFiltroTipo" onchange="aplicarFiltroTipoPendencia()">
+          <option value="TODAS">Todas (Sem Tombo ou Sem NL)</option>
+          <option value="SEM_TOMBO">Apenas Sem Tombamento</option>
+          <option value="SEM_NL">Apenas Sem NL de Registro</option>
+          <option value="AMBOS">Sem Tombo e Sem NL</option>
+        </select>
+      </div>
+      <div>
+        <button id="btnAtualizarPendencias" onclick="carregarPendenciasFechamento()"
+          style="background:#7f1d1d; color:#fff; border:none; border-radius:5px; padding:9px 16px; font-weight:bold; cursor:pointer;">
+          🔍 Verificar Pendências
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="pendStatusMsg" style="text-align:center; padding:14px; color:#7f1d1d; font-weight:bold; display:none;">
+    ⏳ Auditando abas ENTRADA e DOCUMENTO_MOVIMENTO...
+  </div>
+
+  <div id="pendConteudo" class="hidden">
+
+    <!-- KPIs -->
+    <div class="pend-kpi-grid">
+      <div class="pend-kpi-card">
+        <div class="pend-kpi-label">Total de Processos Pendentes</div>
+        <div class="pend-kpi-valor" id="kpiPendTotal">0</div>
+        <div class="pend-kpi-sub">Entradas + Movimentações</div>
+      </div>
+      <div class="pend-kpi-card amber">
+        <div class="pend-kpi-label">Entradas Sem Tombamento</div>
+        <div class="pend-kpi-valor" id="kpiPendSemTombo">0</div>
+        <div class="pend-kpi-sub">Sequenciais com itens sem tombo</div>
+      </div>
+      <div class="pend-kpi-card">
+        <div class="pend-kpi-label">Entradas Sem NL</div>
+        <div class="pend-kpi-valor" id="kpiPendSemNLEntrada">0</div>
+        <div class="pend-kpi-sub">Aguardando NL de Registro</div>
+      </div>
+      <div class="pend-kpi-card dark">
+        <div class="pend-kpi-label">Valor Sem NL (Entradas)</div>
+        <div class="pend-kpi-valor" id="kpiPendValorSemNL">R$ 0,00</div>
+        <div class="pend-kpi-sub">Impacto pendente no RMB</div>
+      </div>
+      <div class="pend-kpi-card blue">
+        <div class="pend-kpi-label">Transf. entre UGs Sem NL</div>
+        <div class="pend-kpi-valor" id="kpiPendMovSemNL">0</div>
+        <div class="pend-kpi-sub">Faltando NL Saída e/ou Entrada</div>
+      </div>
+    </div>
+
+    <!-- SUB-ABAS -->
+    <div class="tabs-container">
+      <div class="tab-link active" id="tabBtnPendEntradas" onclick="alternarSubAbaPendencias('entradas')">
+        📋 Entradas Pendentes (<span id="badgeQtdPendEntradas">0</span>)
+      </div>
+      <div class="tab-link" id="tabBtnPendMovimentos" onclick="alternarSubAbaPendencias('movimentos')">
+        🚛 Transferências entre UGs sem NL (<span id="badgeQtdPendMovimentos">0</span>)
+      </div>
+    </div>
+
+    <!-- SUB-ABA 1: ENTRADAS PENDENTES -->
+    <div id="subAbaPendEntradas" class="tab-content card" style="padding: 12px;">
+      <div style="overflow-x:auto;">
+        <table class="pend-table">
+          <thead>
+            <tr>
+              <th>Sequencial</th>
+              <th>Data</th>
+              <th style="text-align:center;">Atraso</th>
+              <th>Usuário</th>
+              <th>Processo</th>
+              <th>Tipo</th>
+              <th>UG</th>
+              <th>NF(s)</th>
+              <th style="text-align:right;">Valor Total</th>
+              <th style="text-align:center;">Pendência</th>
+              <th style="text-align:center;">Ação</th>
+            </tr>
+          </thead>
+          <tbody id="corpoTabelaPendEntradas"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SUB-ABA 2: MOVIMENTAÇÕES PENDENTES -->
+    <div id="subAbaPendMovimentos" class="tab-content card hidden" style="padding: 12px;">
+      <div style="overflow-x:auto;">
+        <table class="pend-table">
+          <thead>
+            <tr>
+              <th>Sequencial</th>
+              <th>Data</th>
+              <th style="text-align:center;">Atraso</th>
+              <th>Usuário</th>
+              <th>Processo</th>
+              <th>UG Origem</th>
+              <th>UG Destino</th>
+              <th style="text-align:center;">Bens</th>
+              <th style="text-align:center;">Pendência</th>
+              <th style="text-align:center;">Ação</th>
+            </tr>
+          </thead>
+          <tbody id="corpoTabelaPendMovimentos"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+</div>

@@ -1,0 +1,345 @@
+<script>
+  let pendDadosCache = null;
+  let pendUgsCarregadas = false;
+
+  function inicializarPendenciasFechamento() {
+    const selAno = document.getElementById("pendFiltroAno");
+    if (selAno && selAno.options.length === 0) {
+      const optTodos = document.createElement("option");
+      optTodos.value = "TODOS";
+      optTodos.textContent = "Todos os Anos";
+      selAno.appendChild(optTodos);
+
+      const anoAtual = new Date().getFullYear();
+      for (let a = anoAtual; a >= anoAtual - 4; a--) {
+        const opt = document.createElement("option");
+        opt.value = a;
+        opt.textContent = a;
+        if (a === anoAtual) opt.selected = true;
+        selAno.appendChild(opt);
+      }
+    }
+    carregarPendenciasFechamento();
+  }
+
+  function formatarMoedaPend(v) {
+    return Number(v || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function badgeAtrasoDias(dias) {
+    if (dias > 15) return `<span class="pend-badge pend-badge-red">${dias}d</span>`;
+    if (dias > 5)  return `<span class="pend-badge pend-badge-amber">${dias}d</span>`;
+    return `<span class="pend-badge pend-badge-green">${dias}d</span>`;
+  }
+
+  function alternarSubAbaPendencias(qual) {
+    document.getElementById("subAbaPendEntradas").classList.add("hidden");
+    document.getElementById("subAbaPendMovimentos").classList.add("hidden");
+    document.getElementById("tabBtnPendEntradas").classList.remove("active");
+    document.getElementById("tabBtnPendMovimentos").classList.remove("active");
+
+    if (qual === "entradas") {
+      document.getElementById("subAbaPendEntradas").classList.remove("hidden");
+      document.getElementById("tabBtnPendEntradas").classList.add("active");
+    } else {
+      document.getElementById("subAbaPendMovimentos").classList.remove("hidden");
+      document.getElementById("tabBtnPendMovimentos").classList.add("active");
+    }
+  }
+
+  function carregarPendenciasFechamento() {
+    const ano = document.getElementById("pendFiltroAno").value || "TODOS";
+    const mes = document.getElementById("pendFiltroMes").value || "TODOS";
+    const ug  = document.getElementById("pendFiltroUg").value  || "TODAS";
+
+    const btn = document.getElementById("btnAtualizarPendencias");
+    const status = document.getElementById("pendStatusMsg");
+    const conteudo = document.getElementById("pendConteudo");
+
+    btn.disabled = true;
+    document.getElementById("btnPendExcel").disabled = true;
+    document.getElementById("btnPendPdf").disabled = true;
+    status.style.display = "block";
+    conteudo.classList.add("hidden");
+
+    google.script.run
+      .withSuccessHandler(res => {
+        btn.disabled = false;
+        status.style.display = "none";
+
+        if (!res || !res.sucesso) {
+          alert("Erro ao buscar pendências: " + (res ? res.message : "Resposta inválida."));
+          return;
+        }
+
+        pendDadosCache = res;
+
+        if (!pendUgsCarregadas && res.listaUgs && res.listaUgs.length > 0) {
+          const selUg = document.getElementById("pendFiltroUg");
+          res.listaUgs.forEach(u => {
+            const opt = document.createElement("option");
+            opt.value = u.codigo;
+            opt.textContent = u.label;
+            selUg.appendChild(opt);
+          });
+          pendUgsCarregadas = true;
+        }
+
+        renderizarPendencias(res);
+        conteudo.classList.remove("hidden");
+        document.getElementById("btnPendExcel").disabled = false;
+        document.getElementById("btnPendPdf").disabled = false;
+      })
+      .withFailureHandler(err => {
+        btn.disabled = false;
+        status.style.display = "none";
+        alert("Falha de comunicação: " + err.message);
+      })
+      .obterPendenciasFechamento({ ano: ano, mes: mes, ug: ug });
+  }
+
+  function renderizarPendencias(res) {
+    const k = res.kpis;
+    document.getElementById("kpiPendTotal").innerText        = k.totalPendenciasGeral;
+    document.getElementById("kpiPendSemTombo").innerText     = k.entradasSemTombo;
+    document.getElementById("kpiPendSemNLEntrada").innerText = k.entradasSemNL;
+    document.getElementById("kpiPendValorSemNL").innerText   = formatarMoedaPend(k.valorPendenteNLEntrada);
+    document.getElementById("kpiPendMovSemNL").innerText     = k.movimentosSemNL;
+
+    document.getElementById("badgeQtdPendMovimentos").innerText = res.pendenciasMovimento.length;
+
+    aplicarFiltroTipoPendencia();
+    renderizarTabelaPendMovimentos(res.pendenciasMovimento);
+  }
+
+  function obterEntradasFiltradasPorTipo() {
+    if (!pendDadosCache) return [];
+    const tipo = document.getElementById("pendFiltroTipo").value;
+    return pendDadosCache.pendenciasEntrada.filter(item => {
+      if (tipo === "SEM_TOMBO") return item.faltaTombo;
+      if (tipo === "SEM_NL")    return item.faltaNL;
+      if (tipo === "AMBOS")     return item.faltaTombo && item.faltaNL;
+      return true;
+    });
+  }
+
+  function formatarUsuarioCurto(email) {
+    if (!email || email === "-" || email === "Não informado") return "-";
+    const curto = String(email).split("@")[0];
+    return `<span title="${email}" style="cursor:help;">${curto}</span>`;
+  }
+
+  function aplicarFiltroTipoPendencia() {
+    const lista = obterEntradasFiltradasPorTipo();
+    document.getElementById("badgeQtdPendEntradas").innerText = lista.length;
+    const tbody = document.getElementById("corpoTabelaPendEntradas");
+
+    if (lista.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="11" style="text-align:center; padding:20px; color:#198754; font-weight:bold;">✅ Nenhuma pendência de entrada encontrada para os filtros selecionados!</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map(e => {
+      let badges = "";
+      if (e.faltaTombo) badges += `<span class="pend-badge pend-badge-amber" title="${e.itensSemTombo} de ${e.totalItensLinhas} linha(s) sem tombo">Sem Tombo (${e.itensSemTombo}/${e.totalItensLinhas})</span>`;
+      if (e.faltaNL)    badges += `<span class="pend-badge pend-badge-red" title="${e.itensSemNL} de ${e.totalItensLinhas} linha(s) sem NL">Sem NL</span>`;
+
+      let botoes = "";
+      if (e.faltaTombo) botoes += `<button class="pend-btn-acao pend-btn-tombo" onclick="atalhoResolverTombamento('${e.sequencial}')">🏷️ Tombar</button>`;
+      if (e.faltaNL)    botoes += `<button class="pend-btn-acao pend-btn-nl" onclick="atalhoResolverNLEntrada('${e.sequencial}')">📝 Lançar NL</button>`;
+
+      return `<tr>
+        <td><b>${e.sequencial}</b></td>
+        <td style="white-space:nowrap;">${e.dataRegistro}</td>
+        <td style="text-align:center;">${badgeAtrasoDias(e.diasAberto)}</td>
+        <td>${formatarUsuarioCurto(e.usuario)}</td>
+        <td style="white-space:nowrap;">${e.processo}</td>
+        <td>${e.tipo}</td>
+        <td>${e.ugNome}</td>
+        <td>${e.nfs}</td>
+        <td style="text-align:right; font-weight:bold; white-space:nowrap;">${formatarMoedaPend(e.valorTotal)}</td>
+        <td><div class="pend-badges-stack">${badges}</div></td>
+        <td><div class="pend-acoes-stack">${botoes}</div></td>
+      </tr>`;
+    }).join("");
+  }
+
+  function renderizarTabelaPendMovimentos(lista) {
+    const tbody = document.getElementById("corpoTabelaPendMovimentos");
+    if (!lista || lista.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="10" style="text-align:center; padding:20px; color:#198754; font-weight:bold;">✅ Todas as transferências entre UGs do período estão com NL lançada!</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map(m => {
+      let badges = "";
+      if (m.faltaNLSaida)   badges += `<span class="pend-badge pend-badge-red">Sem NL Saída</span>`;
+      if (m.faltaNLEntrada) badges += `<span class="pend-badge pend-badge-amber">Sem NL Entrada</span>`;
+
+      return `<tr>
+        <td><b>${m.sequencial}</b></td>
+        <td style="white-space:nowrap;">${m.dataMov}</td>
+        <td style="text-align:center;">${badgeAtrasoDias(m.diasAberto)}</td>
+        <td>${formatarUsuarioCurto(m.usuario)}</td>
+        <td style="white-space:nowrap;">${m.processo}</td>
+        <td>${m.ugOrigemNome}</td>
+        <td>${m.ugDestinoNome}</td>
+        <td style="text-align:center;">${m.qtdBens}</td>
+        <td><div class="pend-badges-stack">${badges}</div></td>
+        <td>
+          <div class="pend-acoes-stack">
+            <button class="pend-btn-acao pend-btn-mov" onclick="atalhoResolverNLMovimento('${m.mesMov}', '${m.anoMov}')">
+              🔄 Informar NL
+            </button>
+          </div>
+        </td>
+      </tr>`;
+    }).join("");
+  }
+
+  // =========================================================================
+  // ⚡ ATALHOS DIRETOS PARA AS TELAS DE RESOLUÇÃO
+  // =========================================================================
+  function atalhoResolverTombamento(sequencial) {
+    mostrarAba("tombamento");
+    const inp = document.getElementById("buscaSeqTombamento");
+    if (inp) {
+      inp.value = sequencial;
+      if (typeof buscarItensParaTombamento === "function") {
+        buscarItensParaTombamento();
+      }
+    }
+  }
+
+  function atalhoResolverNLEntrada(sequencial) {
+    mostrarAba("informarNL");
+    const inp = document.getElementById("nlBuscaSequencial");
+    if (inp) {
+      inp.value = sequencial;
+      if (typeof buscarDadosNL === "function") {
+        buscarDadosNL();
+      }
+    }
+  }
+
+  function atalhoResolverNLMovimento(mes, ano) {
+    if (typeof preencherAnosMovNL === "function") preencherAnosMovNL();
+    mostrarAba("informarNLMovimento");
+    const selMes = document.getElementById("movNlMes");
+    const selAno = document.getElementById("movNlAno");
+    if (selMes && mes) selMes.value = mes;
+    if (selAno && ano) selAno.value = ano;
+  }
+
+  // =========================================================================
+  // 📥 EXPORTAÇÃO EXCEL (.xls)
+  // =========================================================================
+  function exportarPendenciasExcel() {
+    if (!pendDadosCache) return;
+    const entradas = obterEntradasFiltradasPorTipo();
+    const movs = pendDadosCache.pendenciasMovimento;
+
+    let html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body>
+      <h3>PENDENCIAS DE FECHAMENTO - ENTRADAS (SEM TOMBO / SEM NL)</h3>
+      <table border="1">
+        <tr><th>Sequencial</th><th>Data Registro</th><th>Dias em Aberto</th><th>Usuario</th><th>Processo</th><th>Tipo</th><th>UG</th><th>NF(s)</th><th>Valor Total</th><th>Falta Tombo</th><th>Falta NL</th></tr>
+        ${entradas.map(e => `<tr>
+          <td>${e.sequencial}</td>
+          <td>${e.dataRegistro}</td>
+          <td>${e.diasAberto}</td>
+          <td>${e.usuario || '-'}</td>
+          <td>${e.processo}</td>
+          <td>${e.tipo}</td>
+          <td>${e.ugNome}</td>
+          <td>${e.nfs}</td>
+          <td>${e.valorTotal.toFixed(2).replace('.', ',')}</td>
+          <td>${e.faltaTombo ? 'SIM (' + e.itensSemTombo + '/' + e.totalItensLinhas + ')' : 'NAO'}</td>
+          <td>${e.faltaNL ? 'SIM' : 'NAO'}</td>
+        </tr>`).join("")}
+      </table><br>
+      <h3>PENDENCIAS DE FECHAMENTO - TRANSFERENCIAS ENTRE UGs (SEM NL)</h3>
+      <table border="1">
+        <tr><th>Sequencial</th><th>Data Mov.</th><th>Dias em Aberto</th><th>Usuario</th><th>Processo</th><th>UG Origem</th><th>UG Destino</th><th>Qtd Bens</th><th>Falta NL Saida</th><th>Falta NL Entrada</th></tr>
+        ${movs.map(m => `<tr>
+          <td>${m.sequencial}</td>
+          <td>${m.dataMov}</td>
+          <td>${m.diasAberto}</td>
+          <td>${m.usuario || 'Nao informado'}</td>
+          <td>${m.processo}</td>
+          <td>${m.ugOrigemNome}</td>
+          <td>${m.ugDestinoNome}</td>
+          <td>${m.qtdBens}</td>
+          <td>${m.faltaNLSaida ? 'SIM' : 'NAO'}</td>
+          <td>${m.faltaNLEntrada ? 'SIM' : 'NAO'}</td>
+        </tr>`).join("")}
+      </table>
+    </body></html>`;
+
+    const blob = new Blob([html], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `Pendencias_Fechamento_${new Date().toISOString().slice(0,10)}.xls`;
+    a.click();
+  }
+
+  // =========================================================================
+  // 📄 EXPORTAÇÃO PDF
+  // =========================================================================
+  function exportarPendenciasPDF() {
+    if (!pendDadosCache) return;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF("l", "mm", "a4");
+    const entradas = obterEntradasFiltradasPorTipo();
+    const movs = pendDadosCache.pendenciasMovimento;
+
+    doc.setFillColor(127, 29, 29);
+    doc.rect(0, 0, 297, 20, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text("RELATORIO DE PENDENCIAS DE FECHAMENTO (SEM NL / SEM TOMBO) - UFPE", 14, 10);
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Emitido em: ${new Date().toLocaleString("pt-BR")} | Entradas pendentes: ${entradas.length} | Transferencias sem NL: ${movs.length}`, 14, 16);
+
+    doc.autoTable({
+      startY: 26,
+      head: [["Sequencial", "Data Reg.", "Dias", "Usuário", "Processo", "Tipo", "UG", "Valor Total", "Pendência"]],
+      body: entradas.map(e => [
+        e.sequencial,
+        e.dataRegistro,
+        e.diasAberto + "d",
+        e.usuario || "-",
+        e.processo,
+        e.tipo,
+        e.ugNome,
+        formatarMoedaPend(e.valorTotal),
+        [e.faltaTombo ? "Sem Tombo" : "", e.faltaNL ? "Sem NL" : ""].filter(Boolean).join(" + ")
+      ]),
+      headStyles: { fillColor: [127, 29, 29] },
+      styles: { fontSize: 7.5 }
+    });
+
+    if (movs.length > 0) {
+      doc.autoTable({
+        startY: doc.lastAutoTable.finalY + 8,
+        head: [["Sequencial", "Data Mov.", "Dias", "Usuário", "Processo", "UG Origem", "UG Destino", "Bens", "Pendência"]],
+        body: movs.map(m => [
+          m.sequencial,
+          m.dataMov,
+          m.diasAberto + "d",
+          m.usuario || "Não informado",
+          m.processo,
+          m.ugOrigemNome,
+          m.ugDestinoNome,
+          m.qtdBens,
+          [m.faltaNLSaida ? "Sem NL Saída" : "", m.faltaNLEntrada ? "Sem NL Entrada" : ""].filter(Boolean).join(" + ")
+        ]),
+        headStyles: { fillColor: [31, 78, 120] },
+        styles: { fontSize: 7.5 }
+      });
+    }
+
+    doc.save(`Pendencias_Fechamento_${new Date().toISOString().slice(0,10)}.pdf`);
+  }
+</script>

@@ -1,0 +1,360 @@
+<div id="abaRelatorioMovimentacoesGerencial" class="container-fluid mt-4 hidden">
+  <style>
+    .kpi-card-mov {
+      border-radius: 8px;
+      padding: 16px;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #1F4E78;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.04);
+      height: 100%;
+    }
+    .kpi-card-mov.info { border-left-color: #0284c7; }
+    .kpi-card-mov.verde { border-left-color: #198754; }
+    .kpi-card-mov.roxo { border-left-color: #6f42c1; }
+    .kpi-card-mov.alerta { border-left-color: #fd7e14; }
+    .kpi-titulo-mov {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #64748b;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .kpi-valor-mov {
+      font-size: 20px;
+      font-weight: 800;
+      color: #1e293b;
+      line-height: 1.2;
+    }
+    .kpi-sub-mov {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .badge-mov-status {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 12px;
+      font-size: 10.5px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-mov-ok { background: #dcfce7; color: #166534; }
+    .badge-mov-warn { background: #fef3c7; color: #92400e; }
+    .badge-mov-info { background: #e0f2fe; color: #075985; }
+    .badge-mov-carga-sim { background: #dbeafe; color: #1e40af; }
+    .badge-mov-carga-nao { background: #f1f5f9; color: #475569; }
+
+    @media print {
+      body * { visibility: hidden; }
+      #abaRelatorioMovimentacoesGerencial, #abaRelatorioMovimentacoesGerencial * { visibility: visible; }
+      #abaRelatorioMovimentacoesGerencial { position: absolute; left: 0; top: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      .card { border: 1px solid #ccc !important; box-shadow: none !important; }
+      table { font-size: 10px !important; }
+    }
+  </style>
+
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div>
+      <h4 class="mb-1" style="color: #1F4E78; font-weight: 700;">🔄 Relatório Gerencial de Movimentações por Período</h4>
+      <p class="text-muted mb-0" style="font-size: 13px;">
+        Análise gerencial, física, logística (carga e descarga) e contábil das movimentações patrimoniais.
+      </p>
+    </div>
+
+    <div class="d-flex gap-2 mt-2 mt-md-0 no-print">
+      <button type="button" id="btnExportarMovGerExcel" class="btn btn-success btn-sm fw-bold" onclick="exportarRelatorioMovimentacoesExcel()" disabled>
+        📊 Exportar Excel
+      </button>
+      <button type="button" id="btnImprimirMovGerPdf" class="btn btn-outline-secondary btn-sm fw-bold" onclick="window.print()" disabled>
+        🖨️ Imprimir / PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- CARD DE FILTROS -->
+  <div class="card shadow-sm mb-4 no-print" style="border-top: 3px solid #1F4E78;">
+    <div class="card-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+        <span class="fw-bold text-uppercase" style="font-size: 12px; color: #1F4E78;">Filtros de Pesquisa</span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Atalhos de período">
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoMovimentacoes('mesAtual')">Mês Atual</button>
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoMovimentacoes('mesAnterior')">Mês Anterior</button>
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoMovimentacoes('trimestre')">Últimos 90 dias</button>
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoMovimentacoes('anoAtual')">Ano Atual</button>
+        </div>
+      </div>
+
+      <div class="row g-3 align-items-end">
+        <div class="col-md-2 col-sm-6">
+          <label for="relMovDataInicio" class="form-label fw-bold" style="font-size: 12px;">Data Movim. (De) *</label>
+          <input type="date" id="relMovDataInicio" class="form-control form-control-sm">
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relMovDataFim" class="form-label fw-bold" style="font-size: 12px;">Data Movim. (Até) *</label>
+          <input type="date" id="relMovDataFim" class="form-control form-control-sm">
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relMovTipoMov" class="form-label fw-bold" style="font-size: 12px;">Tipo de Movimentação</label>
+          <select id="relMovTipoMov" class="form-select form-select-sm">
+            <option value="">Todos os Tipos</option>
+          </select>
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relMovCargaDescarga" class="form-label fw-bold" style="font-size: 12px;">Carga e Descarga</label>
+          <select id="relMovCargaDescarga" class="form-select form-select-sm">
+            <option value="">Todos</option>
+            <option value="SIM">Com Carga e Descarga (SIM)</option>
+            <option value="NAO">Sem Carga e Descarga (NÃO)</option>
+          </select>
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relMovTipoSiads" class="form-label fw-bold" style="font-size: 12px;">Natureza SIADS</label>
+          <select id="relMovTipoSiads" class="form-select form-select-sm">
+            <option value="">Todas as Naturezas</option>
+          </select>
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relMovUgOrigem" class="form-label fw-bold" style="font-size: 12px;">UG de Origem</label>
+          <select id="relMovUgOrigem" class="form-select form-select-sm">
+            <option value="">Todas as UGs</option>
+          </select>
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relMovUgDestino" class="form-label fw-bold" style="font-size: 12px;">UG de Destino</label>
+          <select id="relMovUgDestino" class="form-select form-select-sm">
+            <option value="">Todas as UGs</option>
+          </select>
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relMovConta" class="form-label fw-bold" style="font-size: 12px;">Conta Contábil</label>
+          <select id="relMovConta" class="form-select form-select-sm">
+            <option value="">Todas as Contas</option>
+          </select>
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relMovSituacaoNL" class="form-label fw-bold" style="font-size: 12px;">Situação Contábil (NL)</label>
+          <select id="relMovSituacaoNL" class="form-select form-select-sm">
+            <option value="TODAS">Todas</option>
+            <option value="PEND_NL_GERAL">Pendentes de NL</option>
+            <option value="PEND_NL_SAIDA">Pend. NL Saída</option>
+            <option value="PEND_NL_ENTRADA">Pend. NL Entrada</option>
+            <option value="REGULARIZADAS">Regularizadas (Com NL)</option>
+            <option value="INTERNAS">Internas (Sem NL)</option>
+          </select>
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relMovBusca" class="form-label fw-bold" style="font-size: 12px;">Palavra-chave</label>
+          <input type="text" id="relMovBusca" class="form-control form-control-sm" placeholder="Proc., Seq., Tombo...">
+        </div>
+
+        <div class="col-12 d-flex justify-content-end gap-2 mt-2">
+          <button type="button" class="btn btn-secondary btn-sm fw-bold px-3" onclick="limparFiltrosRelatorioMovimentacoes()">
+            🧹 Limpar
+          </button>
+          <button type="button" id="btnGerarRelatorioMovimentacoes" class="btn btn-primary btn-sm fw-bold px-4" style="background: #1F4E78;" onclick="buscarRelatorioGerencialMovimentacoes()">
+            🔍 Gerar Relatório
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ÁREA DE RESULTADOS -->
+  <div id="containerResultadosRelMovimentacoes" class="hidden">
+    <!-- Cabeçalho visível na impressão -->
+    <div class="mb-3 p-2 bg-light border rounded" style="font-size: 12px;">
+      <strong>Período Apurado:</strong> <span id="lblPeriodoRelMovimentacoes">-</span> &nbsp;|&nbsp;
+      <strong>Filtros Ativos:</strong> <span id="lblFiltrosRelMovimentacoes">Todas as movimentações</span>
+    </div>
+
+    <!-- 5 CARDS DE KPIs -->
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-5 g-3 mb-4">
+      <div class="col">
+        <div class="kpi-card-mov">
+          <div class="kpi-titulo-mov">Volume Contábil Movimentado</div>
+          <div class="kpi-valor-mov" id="kpiMovValorTotal">R$ 0,00</div>
+          <div class="kpi-sub-mov" id="kpiMovSubValores">Saídas: R$ 0,00 | Entradas: R$ 0,00</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-mov info">
+          <div class="kpi-titulo-mov">Quantidade de Processos</div>
+          <div class="kpi-valor-mov" id="kpiMovQtdProcessos">0 processos</div>
+          <div class="kpi-sub-mov" id="kpiMovSubDocsProc">0 com carga | 0 sem carga</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-mov verde">
+          <div class="kpi-titulo-mov">Volume Físico Transferido</div>
+          <div class="kpi-valor-mov" id="kpiMovQtdBens">0 bens</div>
+          <div class="kpi-sub-mov" id="kpiMovQtdDocs">0 documentos registrados</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-mov roxo">
+          <div class="kpi-titulo-mov">Natureza das Operações</div>
+          <div class="kpi-valor-mov" id="kpiMovTransfUg">0 entre UGs</div>
+          <div class="kpi-sub-mov" id="kpiMovInternas">0 movimentações internas</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-mov alerta">
+          <div class="kpi-titulo-mov">Conformidade Contábil (NL)</div>
+          <div class="kpi-valor-mov" id="kpiMovConformidade">100%</div>
+          <div class="kpi-sub-mov" id="kpiMovPendenciasNL">0 sem NL saída | 0 sem NL entrada</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BLOCO SINTÉTICO 1: QUANTITATIVO DE PROCESSOS (COM/SEM CARGA E DESCARGA) E BENS POR TIPO -->
+    <div class="row g-3 mb-4">
+      <div class="col-lg-8">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-bold" style="color: #1F4E78; font-size: 13px;">
+            📊 Quantitativo de Processos (Com / Sem Carga e Descarga) e Bens por Tipo de Movimentação
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped table-hover mb-0 align-middle" style="font-size: 12px;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Tipo de Movimentação</th>
+                    <th class="text-center text-primary">Com Carga e Descarga</th>
+                    <th class="text-center text-secondary">Sem Carga e Descarga</th>
+                    <th class="text-center">Total de Processos</th>
+                    <th class="text-center">Qtd. Bens</th>
+                    <th class="text-end">% Bens</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResumoTiposMov"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-4">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-bold" style="color: #1F4E78; font-size: 13px;">
+            🏷️ Consolidado por Natureza SIADS
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped table-hover mb-0 align-middle" style="font-size: 12px;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Natureza SIADS</th>
+                    <th class="text-center">Processos</th>
+                    <th class="text-center">Qtd. Bens</th>
+                    <th class="text-end">% Bens</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResumoTiposSiads"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- BLOCO SINTÉTICO 2: RESUMO CONTÁBIL POR CONTA E FLUXO POR UG -->
+    <div class="row g-3 mb-4">
+      <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-bold" style="color: #1F4E78; font-size: 13px;">
+            📑 Resumo Contábil por Conta (Saídas vs. Entradas)
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped table-hover mb-0" style="font-size: 12px;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Conta Contábil</th>
+                    <th class="text-end text-danger">Saídas (-)</th>
+                    <th class="text-end text-success">Entradas (+)</th>
+                    <th class="text-end">Saldo Líquido</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResumoContasMovimentacoes"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-bold" style="color: #1F4E78; font-size: 13px;">
+            🏛️ Fluxo Patrimonial e Contábil por Unidade Gestora (UG)
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped table-hover mb-0" style="font-size: 12px;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Unidade Gestora (UG)</th>
+                    <th class="text-center">Bens Env.</th>
+                    <th class="text-end text-danger">Valor Saída</th>
+                    <th class="text-center">Bens Rec.</th>
+                    <th class="text-end text-success">Valor Entrada</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResumoUgsMovimentacoes"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TABELA ANALÍTICA DETALHADA -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold" style="color: #1F4E78; font-size: 13px;">
+          📋 Relação Analítica de Movimentações (<span id="contadorLinhasRelMovimentacoes">0</span> registros)
+        </span>
+        <input type="text" id="filtroRapidoTabelaMovimentacoes" class="form-control form-control-sm no-print"
+               style="max-width: 280px;" placeholder="Filtrar rapidamente na tabela..."
+               oninput="filtrarTabelaAnaliticaMovimentacoesLocal()">
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive" style="max-height: 560px;">
+          <table id="tabelaAnaliticaRelMovimentacoes" class="table table-bordered table-striped table-hover mb-0 align-middle" style="font-size: 11.5px;">
+            <thead class="table-dark sticky-top">
+              <tr>
+                <th>Data</th>
+                <th>Sequencial</th>
+                <th>Processo</th>
+                <th>Tipo / Carga e Descarga</th>
+                <th>Origem (UG / UORG)</th>
+                <th>Destino (UG / UORG)</th>
+                <th class="text-center">Bens</th>
+                <th>Contas & NLs (Saída / Entrada)</th>
+                <th class="text-end">Vlr. Saída</th>
+                <th class="text-end">Vlr. Entrada</th>
+                <th class="text-center">Situação NL</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyAnaliticoRelMovimentacoes"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

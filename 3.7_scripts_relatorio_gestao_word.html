@@ -1,0 +1,1108 @@
+<!-- Biblioteca oficial docx.js para geração nativa de arquivos Word (.docx) -->
+<script src="https://unpkg.com/docx@8.5.0/build/index.umd.js"></script>
+
+<script>
+  let _dadosConsolidadosGestao = null;
+  const _chartsRelatorioGestao = {};
+
+  const PALETA_INST_UFPE = [
+    "#1F4E78", "#2E75B6", "#0F766E", "#D97706",
+    "#4F46E5", "#DC2626", "#059669", "#7C3AED",
+    "#0284C7", "#B45309", "#334155", "#65A30D"
+  ];
+
+  // Plugin Chart.js para fundo branco sólido nas imagens exportadas para o Word
+  const pluginFundoBrancoChart = {
+    id: "fundoBrancoChart",
+    beforeDraw: (chart) => {
+      const ctx = chart.canvas.getContext("2d");
+      ctx.save();
+      ctx.globalCompositeOperation = "destination-over";
+      ctx.fillStyle = "#FFFFFF";
+      ctx.fillRect(0, 0, chart.width, chart.height);
+      ctx.restore();
+    }
+  };
+
+  function inicializarTelaRelatorioGestaoWord() {
+    const ini = document.getElementById("gestaoDataInicio");
+    if (ini && !ini.value) {
+      definirPeriodoRelatorioGestao("2025");
+    }
+    verificarStatusIAHeader();
+  }
+
+  // Alias para compatibilidade com o clique no menu (1_layout_menu.html)
+  function inicializarRelatorioGestaoWord() {
+    return inicializarTelaRelatorioGestaoWord();
+  }
+
+  function definirPeriodoRelatorioGestao(ano) {
+    document.getElementById("gestaoDataInicio").value = `${ano}-01-01`;
+    document.getElementById("gestaoDataFim").value = `${ano}-12-31`;
+    document.getElementById("gestaoTituloPeriodo").value = `Exercício ${ano}`;
+  }
+
+  function verificarStatusIAHeader() {
+    const badge = document.getElementById("badgeStatusGemini");
+    if (!badge) return;
+    google.script.run
+      .withSuccessHandler(res => {
+        if (res && res.configurada) {
+          badge.textContent = "✨ Gemini IA Ativa";
+          badge.style.background = "#dcfce7";
+          badge.style.color = "#166534";
+        } else {
+          badge.textContent = "📋 Modo Texto Padrão (Sem Chave IA)";
+          badge.style.background = "#fef3c7";
+          badge.style.color = "#92400e";
+        }
+      })
+      .verificarStatusChaveGemini();
+  }
+
+  function abrirModalChaveGemini() {
+    const modal = document.getElementById("modalChaveGeminiGestao");
+    document.getElementById("inputChaveGeminiGestao").value = "";
+    modal.classList.remove("hidden");
+    modal.style.display = "flex";
+  }
+
+  function fecharModalChaveGemini() {
+    const modal = document.getElementById("modalChaveGeminiGestao");
+    modal.classList.add("hidden");
+    modal.style.display = "none";
+  }
+
+  function salvarConfigChaveGemini() {
+    const val = document.getElementById("inputChaveGeminiGestao").value;
+    google.script.run
+      .withSuccessHandler(res => {
+        fecharModalChaveGemini();
+        verificarStatusIAHeader();
+        alert(res.message || "Configuração atualizada.");
+      })
+      .withFailureHandler(err => {
+        alert("Erro ao salvar chave: " + err.message);
+      })
+      .salvarChaveGemini(val);
+  }
+
+  function consolidarPreviaRelatorioGestao() {
+    const dataInicio = document.getElementById("gestaoDataInicio").value;
+    const dataFim = document.getElementById("gestaoDataFim").value;
+    const tituloPeriodo = document.getElementById("gestaoTituloPeriodo").value;
+    const incluirAtual = document.getElementById("chkGestaoAtual").checked;
+    const incluirHistorico = document.getElementById("chkGestaoHistorico").checked;
+    const incluirInventario = document.getElementById("chkGestaoInventario").checked;
+    const usarIA = document.getElementById("chkGestaoUsarIA").checked;
+
+    if (!dataInicio || !dataFim) {
+      alert("Por favor, informe a Data Inicial e a Data Final.");
+      return;
+    }
+
+    const btn = document.getElementById("btnConsolidarGestao");
+    const txtOriginal = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = incluirInventario
+      ? "⏳ Consolidando dados e lendo Inventário no Drive..."
+      : "⏳ Consolidando bases e gerando análises...";
+
+    google.script.run
+      .withSuccessHandler(res => {
+        btn.disabled = false;
+        btn.innerHTML = txtOriginal;
+
+        if (!res || !res.sucesso) {
+          alert(res ? res.message : "Erro inesperado ao gerar prévia.");
+          return;
+        }
+
+        _dadosConsolidadosGestao = res;
+        renderizarPreviaRelatorioGestao(res);
+      })
+      .withFailureHandler(err => {
+        btn.disabled = false;
+        btn.innerHTML = txtOriginal;
+        alert("Falha na comunicação com o servidor: " + err.message);
+      })
+      .gerarRelatorioGestaoConsolidado({
+        dataInicio,
+        dataFim,
+        tituloPeriodo,
+        incluirAtual,
+        incluirHistorico,
+        incluirInventario,
+        usarIA,
+        forcarAtualizacao: false
+      });
+  }
+
+  function fmtIntGestao(n) {
+    return (Number(n) || 0).toLocaleString("pt-BR");
+  }
+
+  function fmtBRLGestao(v) {
+    return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function destruirChartGestao(canvasId) {
+  const el = document.getElementById(canvasId);
+  if (el && typeof Chart !== "undefined" && typeof Chart.getChart === "function") {
+    const inst = Chart.getChart(el);
+    if (inst) inst.destroy();
+  }
+  if (typeof _chartsGestao !== "undefined" && _chartsGestao && _chartsGestao[canvasId]) {
+    try { _chartsGestao[canvasId].destroy(); } catch (e) {}
+    delete _chartsGestao[canvasId];
+  }
+}
+
+  function renderizarPreviaRelatorioGestao(res) {
+    const painel = document.getElementById("painelPreviaRelatorioGestao");
+    painel.classList.remove("hidden");
+
+    const infoOrigem = document.getElementById("infoOrigemTextoGestao");
+    if (res.iaUtilizada) {
+      const sufixoModelo = res.modeloUtilizado ? ` (modelo: <code>${res.modeloUtilizado}</code>)` : "";
+      infoOrigem.innerHTML = `✨ Análises redigidas automaticamente via <strong>Gemini IA</strong>${sufixoModelo} para <strong>${res.tituloPeriodo}</strong>.`;
+    } else {
+      infoOrigem.innerHTML = `📋 Textos gerados via modelo institucional UFPE para <strong>${res.tituloPeriodo}</strong>. ${res.avisoIA ? "(" + res.avisoIA + ")" : ""}`;
+    }
+
+    const m = res.metricas;
+    const t = res.textos;
+
+    // Preenche caixas de texto editáveis
+    document.getElementById("txtGestaoIntro").value = t.introducaoPatrimonial || "";
+    document.getElementById("txtGestaoRegistro").value = t.registroPatrimonial || "";
+    document.getElementById("txtGestaoRecolhimento").value = t.recolhimentoInserviveis || "";
+    document.getElementById("txtGestaoTransferencia").value = t.transferenciaBens || "";
+    document.getElementById("txtGestaoDistribuicao").value = t.distribuicaoNovos || "";
+    document.getElementById("txtGestaoReaproveitamento").value = t.reaproveitamentoBens || "";
+    document.getElementById("txtGestaoDoacoes").value = t.recebimentoDoacoes || "";
+    document.getElementById("txtGestaoOperacoes").value = t.operacoesComplementares || "";
+    document.getElementById("txtGestaoNotasExtras").value = t.notasComplementares || "";
+
+    // Badges
+    document.getElementById("badgeGestaoRegistro").textContent = `${fmtIntGestao(m.registro.totalBens)} bens | ${fmtBRLGestao(m.registro.valorTotal)}`;
+    document.getElementById("badgeGestaoRecolhimento").textContent = `${fmtIntGestao(m.recolhimento.totalBens)} bens (${fmtIntGestao(m.recolhimento.processos)} proc.)`;
+    document.getElementById("badgeGestaoTransferencia").textContent = `${fmtIntGestao(m.transferencia.totalBens)} bens (${fmtIntGestao(m.transferencia.processos)} proc.)`;
+    document.getElementById("badgeGestaoDistribuicao").textContent = `${fmtIntGestao(m.distribuicao.totalBens)} bens (${fmtIntGestao(m.distribuicao.processos)} proc.)`;
+    document.getElementById("badgeGestaoReaproveitamento").textContent = `${fmtIntGestao(m.reaproveitamento.totalBens)} bens (${fmtIntGestao(m.reaproveitamento.processos)} proc.)`;
+    document.getElementById("badgeGestaoDoacoes").textContent = `${fmtIntGestao(m.doacoes.totalBens)} bens | ${fmtBRLGestao(m.doacoes.valorTotal)}`;
+
+    // 1.1 Tabela Contas PCASP
+    const tbodyContas = document.getElementById("tbodyGestaoContas");
+    tbodyContas.innerHTML = m.registro.tabelaContas.length
+      ? m.registro.tabelaContas.map(c => `
+          <tr>
+            <td><strong>${c.contaFormatada || c.conta}</strong></td>
+            <td>${c.descricao || "CONTA PATRIMONIAL"}</td>
+            <td style="text-align:center;">${fmtIntGestao(c.bens)}</td>
+            <td style="text-align:right;">${fmtBRLGestao(c.valor)}</td>
+          </tr>`).join("")
+      : `<tr><td colspan="4" style="text-align:center;color:#64748b;">Sem registros no período.</td></tr>`;
+
+    // 1.3 Tabela Transferência
+    const tbodyTransf = document.getElementById("tbodyGestaoTransferencia");
+    tbodyTransf.innerHTML = m.transferencia.tabelaDestinos.length
+      ? m.transferencia.tabelaDestinos.map(u => `
+          <tr>
+            <td>${u.unidade}</td>
+            <td style="text-align:center;"><strong>${fmtIntGestao(u.bens)}</strong></td>
+          </tr>`).join("")
+      : `<tr><td colspan="2" style="text-align:center;color:#64748b;">Sem transferências registradas.</td></tr>`;
+
+    // 1.4 Tabela Distribuição Unidades
+    const tbodyDistU = document.getElementById("tbodyGestaoDistUnidades");
+    tbodyDistU.innerHTML = m.distribuicao.tabelaUnidades.length
+      ? m.distribuicao.tabelaUnidades.map(u => `
+          <tr>
+            <td>${u.unidade}</td>
+            <td style="text-align:center;"><strong>${fmtIntGestao(u.bens)}</strong></td>
+          </tr>`).join("")
+      : `<tr><td colspan="2" style="text-align:center;color:#64748b;">Sem distribuições registradas.</td></tr>`;
+
+    // 1.5 Tabela Reaproveitamento Unidades
+    const tbodyReapU = document.getElementById("tbodyGestaoReapUnidades");
+    tbodyReapU.innerHTML = m.reaproveitamento.tabelaUnidades.length
+      ? m.reaproveitamento.tabelaUnidades.map(u => `
+          <tr>
+            <td>${u.unidade}</td>
+            <td style="text-align:center;"><strong>${fmtIntGestao(u.bens)}</strong></td>
+          </tr>`).join("")
+      : `<tr><td colspan="2" style="text-align:center;color:#64748b;">Sem reaproveitamentos registrados.</td></tr>`;
+
+    // 1.6 Tabela Doações
+    const tbodyDoa = document.getElementById("tbodyGestaoDoacoes");
+    tbodyDoa.innerHTML = m.doacoes.tabelaUnidades.length
+      ? m.doacoes.tabelaUnidades.map(u => `
+          <tr>
+            <td>${u.unidade}</td>
+            <td style="text-align:center;">${fmtIntGestao(u.bens)}</td>
+            <td style="text-align:right;">${fmtBRLGestao(u.valor)}</td>
+          </tr>`).join("")
+      : `<tr><td colspan="3" style="text-align:center;color:#64748b;">Sem doações registradas no período.</td></tr>`;
+
+    // 1.7 Tabela Modalidades
+    const tbodyMod = document.getElementById("tbodyGestaoModalidades");
+    tbodyMod.innerHTML = m.outrasOperacoes.tabelaModalidades.length
+      ? m.outrasOperacoes.tabelaModalidades.map(mod => `
+          <tr>
+            <td><strong>${mod.modalidade}</strong></td>
+            <td style="text-align:center;">${fmtIntGestao(mod.processos)}</td>
+            <td style="text-align:center;">${fmtIntGestao(mod.lancamentos)}</td>
+            <td style="text-align:center;"><strong>${fmtIntGestao(mod.bens)}</strong></td>
+          </tr>`).join("")
+      : `<tr><td colspan="4" style="text-align:center;color:#64748b;">Sem movimentações no período.</td></tr>`;
+
+    // Gráficos principais
+    const canvasEnt = document.getElementById("chartGestaoEntradasTipo");
+    if (canvasEnt) {
+      const chartAnterior = typeof Chart.getChart === "function" ? Chart.getChart(canvasEnt) : null;
+      if (chartAnterior) chartAnterior.destroy();
+
+      const topTipos = (m.registro.tabelaTiposEntrada || []).slice(0, 8);
+      const novoChartEnt = new Chart(canvasEnt, {
+        type: "bar",
+        data: {
+          labels: topTipos.map(x => x.tipo),
+          datasets: [{
+            label: "Bens Incorporados",
+            data: topTipos.map(x => x.bens),
+            backgroundColor: "#1F4E78",
+            borderRadius: 4
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: {
+            legend: { display: false },
+            title: { display: true, text: "BENS INCORPORADOS POR TIPO DE ENTRADA" }
+          },
+          scales: {
+            y: { beginAtZero: true }
+          }
+        }
+      });
+
+      if (typeof _chartsGestao !== "undefined" && _chartsGestao) {
+        _chartsGestao["chartGestaoEntradasTipo"] = novoChartEnt;
+      }
+    }
+
+    const topRecChart = m.recolhimento.tabelaUnidades.slice(0, 12);
+    renderizarChartGestao("chartGestaoRecolhimento", "bar",
+      topRecChart.map(x => x.unidade),
+      topRecChart.map(x => x.bens),
+      "Quantitativo de Bens Móveis Inservíveis Coletados por Unidade"
+    );
+
+    renderizarChartGestao("chartGestaoDistribuicao", "pie",
+      m.distribuicao.tabelaCategorias.map(x => x.categoria),
+      m.distribuicao.tabelaCategorias.map(x => x.bens),
+      "Distribuição de Bens Novos por Categoria"
+    );
+
+    renderizarChartGestao("chartGestaoReaproveitamento", "pie",
+      m.reaproveitamento.tabelaMacros.map(x => x.categoria),
+      m.reaproveitamento.tabelaMacros.map(x => x.bens),
+      "Reaproveitamento de Bens Usados por Categoria"
+    );
+
+    // 1.8 Tópico Opcional de Inventário Físico Anual
+    const cardInv = document.getElementById("cardGestaoInventario");
+    const tituloNotas = document.getElementById("tituloSecaoNotasExtras");
+    const inv = res.inventario || {};
+
+    if (res.incluirInventario) {
+      cardInv.classList.remove("hidden");
+      tituloNotas.textContent = "1.9. Notas Complementares (Treinamentos e Ações Estratégicas — Opcional)";
+      document.getElementById("txtGestaoInventario").value = t.inventarioAnual || "";
+
+      const alertaInv = document.getElementById("alertaOrigemInventario");
+      const badgeInv = document.getElementById("badgeGestaoInventario");
+      const gridKpis = document.getElementById("gridKpisInventario");
+      const blocoVis = document.getElementById("blocoVisualInventario");
+
+      if (inv.encontrado && inv.resumoKPIs) {
+        badgeInv.textContent = `Exercício ${inv.anoReferencia || ""} | Arquivo Localizado`;
+        alertaInv.style.background = "#f0fdf4";
+        alertaInv.style.borderColor = "#bbf7d0";
+        alertaInv.style.color = "#166534";
+        alertaInv.innerHTML = `📄 Fonte lida automaticamente do Drive: <a href="${inv.urlArquivo}" target="_blank" style="font-weight:700;color:#15803d;">${inv.nomeArquivo}</a> (atualizado em ${inv.dataAtualizacao}).`;
+
+        const k = inv.resumoKPIs;
+        gridKpis.classList.remove("hidden");
+        gridKpis.innerHTML = `
+          <div class="inv-kpi-item">
+            <div class="inv-kpi-label">Bens Ativos no Sistema</div>
+            <div class="inv-kpi-val">${fmtIntGestao(k.totalBensAtivos)}</div>
+          </div>
+          <div class="inv-kpi-item">
+            <div class="inv-kpi-label">Valor Patrimonial Ativo</div>
+            <div class="inv-kpi-val" style="font-size:14px;">${fmtBRLGestao(k.valorTotalAtivo)}</div>
+          </div>
+          <div class="inv-kpi-item">
+            <div class="inv-kpi-label">Bens Inventariados</div>
+            <div class="inv-kpi-val">${fmtIntGestao(k.totalBensInventariados)} (${Number(k.percCobertura || 0).toFixed(0)}%)</div>
+          </div>
+          <div class="inv-kpi-item">
+            <div class="inv-kpi-label">Adesão das Unidades</div>
+            <div class="inv-kpi-val">${Number(k.percEntregaUnidades || 0).toFixed(0)}% (${fmtIntGestao(k.ugsParticipantes)} UGs)</div>
+          </div>
+          <div class="inv-kpi-item">
+            <div class="inv-kpi-label">Bens Inservíveis</div>
+            <div class="inv-kpi-val" style="color:#b45309;">${fmtIntGestao(k.totalInserviveis)}</div>
+          </div>
+        `;
+
+        blocoVis.classList.remove("hidden");
+
+        // Gráfico de Estado de Conservação
+        const estados = inv.estadoConservacao || [];
+        renderizarChartGestao("chartGestaoInventarioConservacao", "doughnut",
+          estados.map(e => `${e.estado} (${fmtIntGestao(e.quantidade)})`),
+          estados.map(e => Number(e.quantidade) || 0),
+          "Bens Inventariados por Estado de Conservação"
+        );
+
+        // Tabela Contas PCASP do Inventário
+        const tbodyInvC = document.getElementById("tbodyGestaoInvContas");
+        const contasInv = inv.tabelaContas || [];
+        tbodyInvC.innerHTML = contasInv.length
+          ? contasInv.map(c => `
+              <tr>
+                <td><strong>${c.conta}</strong></td>
+                <td>${c.descricao}</td>
+                <td style="text-align:center;">${fmtIntGestao(c.quantidade)}</td>
+                <td style="text-align:right;">${fmtBRLGestao(c.valor)}</td>
+              </tr>`).join("")
+          : `<tr><td colspan="4" style="text-align:center;color:#64748b;">Sem dados contábeis extraídos.</td></tr>`;
+
+        // Tabela UGs do Inventário
+        const tbodyInvU = document.getElementById("tbodyGestaoInvUGs");
+        const ugsInv = inv.tabelaUGs || [];
+        tbodyInvU.innerHTML = ugsInv.length
+          ? ugsInv.map(u => `
+              <tr>
+                <td>${u.ug}</td>
+                <td><strong>${u.sigla}</strong></td>
+                <td>${u.unidade}</td>
+                <td style="text-align:center;">${fmtIntGestao(u.bensAtivos)}</td>
+                <td style="text-align:center;"><strong>${fmtIntGestao(u.bensInventariados)}</strong></td>
+                <td style="text-align:center;">${Number(u.percCobertura || 0).toFixed(0)}%</td>
+              </tr>`).join("")
+          : `<tr><td colspan="6" style="text-align:center;color:#64748b;">Sem dados de UGs extraídos.</td></tr>`;
+      } else {
+        badgeInv.textContent = "Aviso / Preenchimento Manual";
+        alertaInv.style.background = "#fffbeb";
+        alertaInv.style.borderColor = "#fde68a";
+        alertaInv.style.color = "#92400e";
+        alertaInv.textContent = "⚠️ " + (inv.aviso || "Arquivo de inventário não encontrado para o período. Você pode redigir o texto manualmente abaixo.");
+        gridKpis.classList.add("hidden");
+        blocoVis.classList.add("hidden");
+      }
+    } else {
+      cardInv.classList.add("hidden");
+      tituloNotas.textContent = "1.8. Notas Complementares (Treinamentos e Ações Estratégicas — Opcional)";
+    }
+
+    painel.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function renderizarChartGestao(canvasId, tipo, labels, valores, titulo) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+
+    if (_chartsRelatorioGestao[canvasId]) {
+      _chartsRelatorioGestao[canvasId].destroy();
+    }
+
+    const ehBarra = tipo === "bar";
+    _chartsRelatorioGestao[canvasId] = new Chart(canvas.getContext("2d"), {
+      type: tipo,
+      data: {
+        labels: labels.length ? labels : ["Sem dados"],
+        datasets: [{
+          label: titulo,
+          data: valores.length ? valores : [0],
+          backgroundColor: PALETA_INST_UFPE,
+          borderColor: "#ffffff",
+          borderWidth: ehBarra ? 0 : 2
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            display: !ehBarra,
+            position: "right",
+            labels: { font: { size: 11 } }
+          },
+          title: {
+            display: true,
+            text: titulo,
+            color: "#1F4E78",
+            font: { size: 12.5, weight: "bold" }
+          }
+        },
+        scales: ehBarra ? {
+          y: { beginAtZero: true, ticks: { font: { size: 10.5 } } },
+          x: { ticks: { font: { size: 10.5 } } }
+        } : {}
+      },
+      plugins: [pluginFundoBrancoChart]
+    });
+  }
+
+  /**
+   * Renderiza um gráfico off-screen em resolução 3x (alta nitidez) para embutir no Word (.docx).
+   */
+  async function gerarImagemGraficoAltaResolucao_(tipo, labels, valores, titulo) {
+    const ehBarra = tipo === "bar";
+    const larguraPx = ehBarra ? 1620 : 1380;
+    const alturaPx = ehBarra ? 810 : 840;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = larguraPx;
+    canvas.height = alturaPx;
+    const ctx = canvas.getContext("2d");
+
+    const chartTemp = new Chart(ctx, {
+      type: tipo,
+      data: {
+        labels: labels,
+        datasets: [{
+          label: titulo,
+          data: valores,
+          backgroundColor: PALETA_INST_UFPE,
+          borderColor: "#FFFFFF",
+          borderWidth: ehBarra ? 0 : 4
+        }]
+      },
+      options: {
+        responsive: false,
+        animation: false,
+        devicePixelRatio: 1,
+        layout: {
+          padding: { top: 24, right: 32, bottom: 24, left: 24 }
+        },
+        plugins: {
+          legend: {
+            display: !ehBarra,
+            position: "right",
+            labels: {
+              font: { size: 26, family: "Calibri, Arial, sans-serif", weight: "bold" },
+              color: "#1E293B",
+              padding: 20
+            }
+          },
+          title: {
+            display: true,
+            text: titulo,
+            color: "#1F4E78",
+            font: { size: 32, family: "Calibri, Arial, sans-serif", weight: "bold" },
+            padding: { bottom: 20 }
+          }
+        },
+        scales: ehBarra ? {
+          y: {
+            beginAtZero: true,
+            ticks: { font: { size: 24, family: "Calibri, Arial, sans-serif" }, color: "#334155" },
+            grid: { color: "#E2E8F0" }
+          },
+          x: {
+            ticks: { font: { size: 23, family: "Calibri, Arial, sans-serif", weight: "bold" }, color: "#1E293B" },
+            grid: { display: false }
+          }
+        } : {}
+      },
+      plugins: [pluginFundoBrancoChart]
+    });
+
+    const dataUrl = canvas.toDataURL("image/png", 1.0);
+    chartTemp.destroy();
+
+    const resp = await fetch(dataUrl);
+    const arrayBuffer = await resp.arrayBuffer();
+    return {
+      buffer: arrayBuffer,
+      widthDocx: ehBarra ? 540 : 480,
+      heightDocx: ehBarra ? 270 : 292
+    };
+  }
+
+  /**
+   * Compila e baixa o arquivo Word (.docx) institucional completo.
+   */
+  async function baixarRelatorioGestaoWordDocx() {
+    if (!_dadosConsolidadosGestao) {
+      alert("Gere primeiro a prévia consolidada antes de baixar o Word.");
+      return;
+    }
+    if (!window.docx) {
+      alert("A biblioteca geradora de Word (docx.js) ainda está carregando. Tente novamente em instantes.");
+      return;
+    }
+
+    const btn = document.getElementById("btnBaixarDocxGestao");
+    const txtOrig = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = "⏳ Gerando documento Word (.docx)...";
+
+    try {
+      const {
+        Document, Packer, Paragraph, TextRun, Table, TableRow, TableCell,
+        WidthType, AlignmentType, BorderStyle, ShadingType, ImageRun, Header, Footer, PageNumber
+      } = window.docx;
+
+      const m = _dadosConsolidadosGestao.metricas;
+      const inv = _dadosConsolidadosGestao.inventario || {};
+      const temInventario = Boolean(_dadosConsolidadosGestao.incluirInventario);
+
+      const criarTituloCapitulo = (texto) => new Paragraph({
+        spacing: { before: 120, after: 180 },
+        border: { bottom: { color: "1F4E78", space: 6, style: BorderStyle.SINGLE, size: 16 } },
+        children: [
+          new TextRun({
+            text: texto,
+            bold: true,
+            size: 28,
+            color: "1F4E78",
+            font: "Calibri"
+          })
+        ]
+      });
+
+      const criarSubtitulo = (texto) => new Paragraph({
+        spacing: { before: 260, after: 120 },
+        children: [
+          new TextRun({
+            text: texto,
+            bold: true,
+            size: 24,
+            color: "1F4E78",
+            font: "Calibri"
+          })
+        ]
+      });
+
+      const criarParagrafosTexto = (textoBruto) => {
+        const blocos = String(textoBruto || "").split(/\n+/).map(p => p.trim()).filter(Boolean);
+        if (!blocos.length) return [];
+        return blocos.map(p => new Paragraph({
+          alignment: AlignmentType.JUSTIFIED,
+          spacing: { after: 140, line: 276 },
+          children: [
+            new TextRun({
+              text: p,
+              size: 22,
+              color: "1E293B",
+              font: "Calibri"
+            })
+          ]
+        }));
+      };
+
+      const criarTabelaInstitucional = (colunas, linhas, largurasPct) => {
+        const bordaSuave = { style: BorderStyle.SINGLE, size: 4, color: "CBD5E1" };
+        const bordas = { top: bordaSuave, bottom: bordaSuave, left: bordaSuave, right: bordaSuave };
+
+        const headerRow = new TableRow({
+          tableHeader: true,
+          children: colunas.map((col, idx) => new TableCell({
+            width: { size: largurasPct[idx], type: WidthType.PERCENTAGE },
+            shading: { fill: "1F4E78", type: ShadingType.CLEAR },
+            borders: bordas,
+            margins: { top: 90, bottom: 90, left: 110, right: 110 },
+            children: [new Paragraph({
+              alignment: col.align || AlignmentType.LEFT,
+              children: [new TextRun({ text: col.titulo, bold: true, color: "FFFFFF", size: 19, font: "Calibri" })]
+            })]
+          }))
+        });
+
+        const dataRows = linhas.map((linha, rIdx) => {
+          const ehTotal = linha.__isTotal === true;
+          const fillHex = ehTotal ? "E2E8F0" : (rIdx % 2 === 1 ? "F8FAFC" : "FFFFFF");
+
+          return new TableRow({
+            children: colunas.map((col, cIdx) => new TableCell({
+              width: { size: largurasPct[cIdx], type: WidthType.PERCENTAGE },
+              shading: { fill: fillHex, type: ShadingType.CLEAR },
+              borders: bordas,
+              margins: { top: 75, bottom: 75, left: 110, right: 110 },
+              children: [new Paragraph({
+                alignment: col.align || AlignmentType.LEFT,
+                children: [new TextRun({
+                  text: String(linha[col.key] ?? ""),
+                  bold: ehTotal || col.bold === true,
+                  color: ehTotal ? "0F172A" : "1E293B",
+                  size: 19,
+                  font: "Calibri"
+                })]
+              })]
+            }))
+          });
+        });
+
+        return new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          rows: [headerRow, ...dataRows]
+        });
+      };
+
+      const children = [];
+
+      // Título do Capítulo
+      children.push(criarTituloCapitulo("1. GESTÃO DE BENS MÓVEIS PERMANENTES E DE ALMOXARIFADO CENTRAL"));
+      children.push(new Paragraph({
+        spacing: { after: 200 },
+        children: [
+          new TextRun({ text: "Período de Referência: ", bold: true, size: 21, color: "475569", font: "Calibri" }),
+          new TextRun({ text: `${_dadosConsolidadosGestao.tituloPeriodo} (${m.periodo.inicio} a ${m.periodo.fim})`, size: 21, color: "1E293B", font: "Calibri" })
+        ]
+      }));
+
+      // Introdução
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoIntro").value));
+
+      // 1.1 Registro Patrimonial
+      children.push(criarSubtitulo("1.1. Registro e Incorporação Patrimonial"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoRegistro").value));
+
+      if (m.registro.tabelaContas.length > 0) {
+        const linhasContas = m.registro.tabelaContas.map(c => ({
+          codigo: c.contaFormatada || c.conta,
+          descricao: c.descricao || "CONTA PATRIMONIAL",
+          bens: fmtIntGestao(c.bens),
+          valor: fmtBRLGestao(c.valor)
+        }));
+        linhasContas.push({
+          __isTotal: true,
+          codigo: "TOTAL",
+          descricao: "CONSOLIDADO DO PERÍODO",
+          bens: fmtIntGestao(m.registro.totalBens),
+          valor: fmtBRLGestao(m.registro.valorTotal)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Código PCASP", key: "codigo", bold: true },
+            { titulo: "Descrição da Conta Contábil", key: "descricao" },
+            { titulo: "Qtd. Bens", key: "bens", align: AlignmentType.CENTER },
+            { titulo: "Valor Incorporado", key: "valor", align: AlignmentType.RIGHT }
+          ],
+          linhasContas,
+          [22, 44, 14, 20]
+        ));
+      }
+
+      if (m.registro.tabelaTiposEntrada.length > 0) {
+        const topTipos = m.registro.tabelaTiposEntrada.slice(0, 8);
+        const imgEnt = await gerarImagemGraficoAltaResolucao_(
+          "bar",
+          topTipos.map(x => x.tipo),
+          topTipos.map(x => x.bens),
+          "Bens Incorporados por Tipo de Entrada"
+        );
+        children.push(new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 180, after: 180 },
+          children: [new ImageRun({ data: imgEnt.buffer, transformation: { width: imgEnt.widthDocx, height: imgEnt.heightDocx } })]
+        }));
+      }
+
+      // 1.2 Recolhimento
+      children.push(criarSubtitulo("1.2. Recolhimento de Bens Permanentes Inservíveis"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoRecolhimento").value));
+
+      if (m.recolhimento.tabelaUnidades.length > 0) {
+        const topRec = m.recolhimento.tabelaUnidades.slice(0, 12);
+        const imgRec = await gerarImagemGraficoAltaResolucao_(
+          "bar",
+          topRec.map(x => x.unidade),
+          topRec.map(x => x.bens),
+          "Quantitativo de Bens Móveis Inservíveis Coletados por Unidade"
+        );
+        children.push(new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 140, after: 160 },
+          children: [new ImageRun({ data: imgRec.buffer, transformation: { width: imgRec.widthDocx, height: imgRec.heightDocx } })]
+        }));
+
+        const linhasRec = m.recolhimento.tabelaUnidades.map(u => ({
+          unidade: u.unidade,
+          bens: fmtIntGestao(u.bens)
+        }));
+        linhasRec.push({
+          __isTotal: true,
+          unidade: "TOTAL DE BENS RECOLHIDOS",
+          bens: fmtIntGestao(m.recolhimento.totalBens)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Unidade Gestora (Sigla)", key: "unidade" },
+            { titulo: "Quantidade de Bens Recolhidos", key: "bens", align: AlignmentType.CENTER }
+          ],
+          linhasRec,
+          [70, 30]
+        ));
+      }
+
+      // 1.3 Transferência
+      children.push(criarSubtitulo("1.3. Transferência de Bens Permanentes"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoTransferencia").value));
+
+      if (m.transferencia.tabelaDestinos.length > 0) {
+        const linhasTransf = m.transferencia.tabelaDestinos.map(u => ({
+          unidade: u.unidade,
+          bens: fmtIntGestao(u.bens)
+        }));
+        linhasTransf.push({
+          __isTotal: true,
+          unidade: "TOTAL DE BENS TRANSFERIDOS",
+          bens: fmtIntGestao(m.transferencia.totalBens)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Unidade / Centro de Destino", key: "unidade" },
+            { titulo: "Quantidade de Bens Transferidos", key: "bens", align: AlignmentType.CENTER }
+          ],
+          linhasTransf,
+          [70, 30]
+        ));
+      }
+
+      // 1.4 Distribuição de Bens Novos
+      children.push(criarSubtitulo("1.4. Distribuição de Bens Permanentes Novos"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoDistribuicao").value));
+
+      if (m.distribuicao.tabelaCategorias.length > 0) {
+        const imgDist = await gerarImagemGraficoAltaResolucao_(
+          "pie",
+          m.distribuicao.tabelaCategorias.map(x => x.categoria),
+          m.distribuicao.tabelaCategorias.map(x => x.bens),
+          "Distribuição de Bens Novos por Categoria"
+        );
+        children.push(new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 140, after: 160 },
+          children: [new ImageRun({ data: imgDist.buffer, transformation: { width: imgDist.widthDocx, height: imgDist.heightDocx } })]
+        }));
+      }
+
+      if (m.distribuicao.tabelaUnidades.length > 0) {
+        const linhasDist = m.distribuicao.tabelaUnidades.map(u => ({
+          unidade: u.unidade,
+          bens: fmtIntGestao(u.bens)
+        }));
+        linhasDist.push({
+          __isTotal: true,
+          unidade: "TOTAL DE BENS DISTRIBUÍDOS",
+          bens: fmtIntGestao(m.distribuicao.totalBens)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Unidade Contemplada", key: "unidade" },
+            { titulo: "Quantidade de Bens Distribuídos", key: "bens", align: AlignmentType.CENTER }
+          ],
+          linhasDist,
+          [70, 30]
+        ));
+      }
+
+      // 1.5 Reaproveitamento
+      children.push(criarSubtitulo("1.5. Reaproveitamento de Bens Permanentes Usados"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoReaproveitamento").value));
+
+      if (m.reaproveitamento.tabelaMacros.length > 0) {
+        const imgReap = await gerarImagemGraficoAltaResolucao_(
+          "pie",
+          m.reaproveitamento.tabelaMacros.map(x => x.categoria),
+          m.reaproveitamento.tabelaMacros.map(x => x.bens),
+          "Reaproveitamento de Bens Usados por Categoria"
+        );
+        children.push(new Paragraph({
+          alignment: AlignmentType.CENTER,
+          spacing: { before: 140, after: 160 },
+          children: [new ImageRun({ data: imgReap.buffer, transformation: { width: imgReap.widthDocx, height: imgReap.heightDocx } })]
+        }));
+      }
+
+      if (m.reaproveitamento.tabelaUnidades.length > 0) {
+        const linhasReap = m.reaproveitamento.tabelaUnidades.map(u => ({
+          unidade: u.unidade,
+          bens: fmtIntGestao(u.bens)
+        }));
+        linhasReap.push({
+          __isTotal: true,
+          unidade: "TOTAL DE BENS REAPROVEITADOS",
+          bens: fmtIntGestao(m.reaproveitamento.totalBens)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Unidade Beneficiada", key: "unidade" },
+            { titulo: "Quantidade de Bens Reaproveitados", key: "bens", align: AlignmentType.CENTER }
+          ],
+          linhasReap,
+          [70, 30]
+        ));
+      }
+
+      // 1.6 Doações
+      children.push(criarSubtitulo("1.6. Recebimento de Doações de Bens Permanentes"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoDoacoes").value));
+
+      if (m.doacoes.tabelaUnidades.length > 0) {
+        const linhasDoa = m.doacoes.tabelaUnidades.map(u => ({
+          unidade: u.unidade,
+          bens: fmtIntGestao(u.bens),
+          valor: fmtBRLGestao(u.valor)
+        }));
+        linhasDoa.push({
+          __isTotal: true,
+          unidade: "TOTAL DE DOAÇÕES INCORPORADAS",
+          bens: fmtIntGestao(m.doacoes.totalBens),
+          valor: fmtBRLGestao(m.doacoes.valorTotal)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Unidade Destino", key: "unidade" },
+            { titulo: "Qtd. Bens Doados", key: "bens", align: AlignmentType.CENTER },
+            { titulo: "Valor Incorporado", key: "valor", align: AlignmentType.RIGHT }
+          ],
+          linhasDoa,
+          [55, 20, 25]
+        ));
+      }
+
+      // 1.7 Movimentações Internas e Quadro Síntese
+      children.push(criarSubtitulo("1.7. Movimentações Internas, Acautelamentos e Síntese Operacional"));
+      children.push(...criarParagrafosTexto(document.getElementById("txtGestaoOperacoes").value));
+
+      if (m.outrasOperacoes.tabelaModalidades.length > 0) {
+        const totProc = m.outrasOperacoes.tabelaModalidades.reduce((acc, x) => acc + x.processos, 0);
+        const totLanc = m.outrasOperacoes.tabelaModalidades.reduce((acc, x) => acc + x.lancamentos, 0);
+        const totBens = m.outrasOperacoes.tabelaModalidades.reduce((acc, x) => acc + x.bens, 0);
+
+        const linhasMod = m.outrasOperacoes.tabelaModalidades.map(mod => ({
+          modalidade: mod.modalidade,
+          processos: fmtIntGestao(mod.processos),
+          lancamentos: fmtIntGestao(mod.lancamentos),
+          bens: fmtIntGestao(mod.bens)
+        }));
+        linhasMod.push({
+          __isTotal: true,
+          modalidade: "TOTAL GERAL DAS MOVIMENTAÇÕES",
+          processos: fmtIntGestao(totProc),
+          lancamentos: fmtIntGestao(totLanc),
+          bens: fmtIntGestao(totBens)
+        });
+
+        children.push(criarTabelaInstitucional(
+          [
+            { titulo: "Modalidade Operacional", key: "modalidade" },
+            { titulo: "Processos", key: "processos", align: AlignmentType.CENTER },
+            { titulo: "Lançamentos", key: "lancamentos", align: AlignmentType.CENTER },
+            { titulo: "Total de Bens", key: "bens", align: AlignmentType.CENTER }
+          ],
+          linhasMod,
+          [46, 18, 18, 18]
+        ));
+      }
+
+      // 1.8 Tópico Opcional: Inventário Físico Anual de Bens Móveis
+      if (temInventario) {
+        children.push(criarSubtitulo("1.8. Inventário Físico Anual de Bens Móveis"));
+        children.push(...criarParagrafosTexto(document.getElementById("txtGestaoInventario").value));
+
+        if (inv.encontrado && inv.resumoKPIs) {
+          const k = inv.resumoKPIs;
+
+          // Quadro Síntese dos Indicadores do Inventário
+          children.push(criarTabelaInstitucional(
+            [
+              { titulo: "Indicador Consolidado do Inventário (" + (k.anoExercicio || "") + ")", key: "indicador" },
+              { titulo: "Resultado Apurado", key: "valor", align: AlignmentType.RIGHT }
+            ],
+            [
+              { indicador: "Total de Bens Ativos na Carga Patrimonial (SIPAC)", valor: fmtIntGestao(k.totalBensAtivos) + " itens" },
+              { indicador: "Valor Patrimonial Total Ativo", valor: fmtBRLGestao(k.valorTotalAtivo) },
+              { indicador: "Total de Bens Inventariados Fisicamente", valor: `${fmtIntGestao(k.totalBensInventariados)} itens (${Number(k.percCobertura || 0).toFixed(0)}%)` },
+              { indicador: "Adesão das Unidades Administrativas / UGs Participantes", valor: `${Number(k.percEntregaUnidades || 0).toFixed(0)}% (${fmtIntGestao(k.ugsParticipantes)} UGs / ${fmtIntGestao(k.servidoresDesignados)} designados)` },
+              { indicador: "Total de Bens Classificados como Inservíveis (Decreto nº 9.373/2018)", valor: fmtIntGestao(k.totalInserviveis) + " itens" }
+            ],
+            [68, 32]
+          ));
+
+          // Gráfico de Estado de Conservação
+          if (Array.isArray(inv.estadoConservacao) && inv.estadoConservacao.length > 0) {
+            const imgInv = await gerarImagemGraficoAltaResolucao_(
+              "doughnut",
+              inv.estadoConservacao.map(e => `${e.estado} (${fmtIntGestao(e.quantidade)})`),
+              inv.estadoConservacao.map(e => Number(e.quantidade) || 0),
+              `Distribuição dos Bens Inventariados por Estado de Conservação (${k.anoExercicio || ""})`
+            );
+            children.push(new Paragraph({
+              alignment: AlignmentType.CENTER,
+              spacing: { before: 180, after: 180 },
+              children: [new ImageRun({ data: imgInv.buffer, transformation: { width: imgInv.widthDocx, height: imgInv.heightDocx } })]
+            }));
+          }
+
+          // Tabela 1 do Inventário: Cobertura por Unidade Gestora
+          if (Array.isArray(inv.tabelaUGs) && inv.tabelaUGs.length > 0) {
+            children.push(new Paragraph({
+              spacing: { before: 140, after: 80 },
+              children: [new TextRun({ text: "Quadro 1.8.1 — Relação entre Bens Ativos e Bens Inventariados por Unidade Gestora", bold: true, size: 20, color: "1F4E78", font: "Calibri" })]
+            }));
+
+            const linhasInvUG = inv.tabelaUGs.map(u => ({
+              ug: u.ug,
+              sigla: u.sigla,
+              unidade: u.unidade,
+              ativos: fmtIntGestao(u.bensAtivos),
+              inventariados: fmtIntGestao(u.bensInventariados),
+              perc: `${Number(u.percCobertura || 0).toFixed(0)}%`
+            }));
+            linhasInvUG.push({
+              __isTotal: true,
+              ug: "TOTAL",
+              sigla: "UFPE",
+              unidade: "CONSOLIDADO GERAL DO INVENTÁRIO",
+              ativos: fmtIntGestao(k.totalBensAtivos),
+              inventariados: fmtIntGestao(k.totalBensInventariados),
+              perc: `${Number(k.percCobertura || 0).toFixed(0)}%`
+            });
+
+            children.push(criarTabelaInstitucional(
+              [
+                { titulo: "Cód. UG", key: "ug" },
+                { titulo: "Sigla", key: "sigla", bold: true },
+                { titulo: "Unidade Gestora", key: "unidade" },
+                { titulo: "Bens Ativos", key: "ativos", align: AlignmentType.CENTER },
+                { titulo: "Inventariados", key: "inventariados", align: AlignmentType.CENTER },
+                { titulo: "Cobertura", key: "perc", align: AlignmentType.CENTER }
+              ],
+              linhasInvUG,
+              [11, 13, 38, 13, 14, 11]
+            ));
+          }
+
+          // Tabela 2 do Inventário: Grupos Contábeis PCASP
+          if (Array.isArray(inv.tabelaContas) && inv.tabelaContas.length > 0) {
+            children.push(new Paragraph({
+              spacing: { before: 180, after: 80 },
+              children: [new TextRun({ text: "Quadro 1.8.2 — Distribuição dos Bens Ativos por Grupo Contábil PCASP (Principais Contas)", bold: true, size: 20, color: "1F4E78", font: "Calibri" })]
+            }));
+
+            const linhasInvC = inv.tabelaContas.map(c => ({
+              conta: c.conta,
+              descricao: c.descricao,
+              qtd: fmtIntGestao(c.quantidade),
+              valor: fmtBRLGestao(c.valor)
+            }));
+            linhasInvC.push({
+              __isTotal: true,
+              conta: "TOTAL",
+              descricao: "TOTAL GERAL DO ACERVO ATIVO (TODAS AS CONTAS)",
+              qtd: fmtIntGestao(inv.totalContasQtd || k.totalBensAtivos),
+              valor: fmtBRLGestao(inv.totalContasValor || k.valorTotalAtivo)
+            });
+
+            children.push(criarTabelaInstitucional(
+              [
+                { titulo: "Conta", key: "conta", bold: true },
+                { titulo: "Grupo Contábil (PCASP)", key: "descricao" },
+                { titulo: "Quantidade", key: "qtd", align: AlignmentType.CENTER },
+                { titulo: "Valor Atual Ativo", key: "valor", align: AlignmentType.RIGHT }
+              ],
+              linhasInvC,
+              [16, 46, 16, 22]
+            ));
+          }
+        }
+      }
+
+      // Notas Complementares (1.9 se houver Inventário, ou 1.8 caso contrário)
+      const txtNotas = document.getElementById("txtGestaoNotasExtras").value.trim();
+      if (txtNotas) {
+        const numNotas = temInventario ? "1.9" : "1.8";
+        children.push(criarSubtitulo(`${numNotas}. Notas Complementares e Ações Estratégicas`));
+        children.push(...criarParagrafosTexto(txtNotas));
+      }
+
+      const doc = new Document({
+        sections: [{
+          properties: {
+            page: {
+              margin: { top: 1134, right: 1134, bottom: 1134, left: 1134 }
+            }
+          },
+          headers: {
+            default: new Header({
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.CENTER,
+                  border: { bottom: { color: "94A3B8", space: 4, style: BorderStyle.SINGLE, size: 6 } },
+                  children: [
+                    new TextRun({ text: "UNIVERSIDADE FEDERAL DE PERNAMBUCO (UFPE)\n", bold: true, size: 17, color: "1F4E78", font: "Calibri" }),
+                    new TextRun({ text: "PRÓ-REITORIA DE ADMINISTRAÇÃO • DIRETORIA DE GESTÃO PATRIMONIAL E DOCUMENTAL • CBMAC", size: 15, color: "475569", font: "Calibri" })
+                  ]
+                })
+              ]
+            })
+          },
+          footers: {
+            default: new Footer({
+              children: [
+                new Paragraph({
+                  alignment: AlignmentType.RIGHT,
+                  border: { top: { color: "CBD5E1", space: 4, style: BorderStyle.SINGLE, size: 6 } },
+                  children: [
+                    new TextRun({ text: `Relatório de Gestão (${_dadosConsolidadosGestao.tituloPeriodo}) — Página `, size: 16, color: "64748B", font: "Calibri" }),
+                    new TextRun({ children: [PageNumber.CURRENT], size: 16, color: "64748B", font: "Calibri" }),
+                    new TextRun({ text: " de ", size: 16, color: "64748B", font: "Calibri" }),
+                    new TextRun({ children: [PageNumber.TOTAL_PAGES], size: 16, color: "64748B", font: "Calibri" })
+                  ]
+                })
+              ]
+            })
+          },
+          children: children
+        }]
+      });
+
+      const blob = await Packer.toBlob(doc);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      const slugPeriodo = String(_dadosConsolidadosGestao.tituloPeriodo || "UFPE")
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .replace(/[^a-zA-Z0-9]+/g, "_");
+      a.href = url;
+      a.download = `Relatorio_Gestao_Patrimonial_${slugPeriodo}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (e) {
+      console.error("Erro ao gerar Word:", e);
+      alert("Erro ao compilar o arquivo .docx: " + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = txtOrig;
+    }
+  }
+</script>

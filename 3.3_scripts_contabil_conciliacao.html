@@ -1,0 +1,605 @@
+<script>
+  let dadosUltimaConciliacaoRmb = null;
+
+  function inicializarConciliacaoRmb() {
+    const inputRef = document.getElementById("concilRmbReferencia");
+    if (inputRef && !inputRef.value) {
+      const hoje = new Date();
+      const ano = hoje.getFullYear();
+      const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+      inputRef.value = `${ano}-${mes}`;
+    }
+  }
+
+  function formatarMoedaConcil(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", {
+      style: "currency",
+      currency: "BRL"
+    });
+  }
+
+  function executarConciliacaoRmb() {
+    const inputRef = document.getElementById("concilRmbReferencia");
+    if (!inputRef || !inputRef.value) {
+      alert("Selecione o Período de Referência antes de conciliar.");
+      return;
+    }
+
+    const [ano, mes] = inputRef.value.split("-");
+    const referenciaFormatada = `${mes}/${ano}`;
+
+    const btn = document.getElementById("btnExecutarConcilRmb");
+    const btnExcel = document.getElementById("btnExportarConcilRmbExcel");
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = "⏳ Conciliando...";
+    }
+    if (btnExcel) btnExcel.disabled = true;
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = "⚖️ Conciliar Saldos";
+        }
+
+        if (!res || !res.sucesso) {
+          alert(res && res.message ? res.message : "Erro ao processar a conciliação.");
+          return;
+        }
+
+        dadosUltimaConciliacaoRmb = res;
+        if (btnExcel) btnExcel.disabled = !res.itens || res.itens.length === 0;
+
+        exibirAlertasConciliacaoRmb(res);
+        renderizarTabelaConciliacaoRmb();
+      })
+      .withFailureHandler(function(err) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = "⚖️ Conciliar Saldos";
+        }
+        alert("Falha na comunicação com o servidor: " + (err && err.message ? err.message : err));
+      })
+      .gerarConciliacaoRmbSiadsMapa(referenciaFormatada);
+  }
+
+  function exibirAlertasConciliacaoRmb(res) {
+    const boxAlerta = document.getElementById("alertaConcilRmb");
+    if (!boxAlerta) return;
+
+    const avisos = [];
+
+    if (res.ugsImportadas === 0) {
+      avisos.push(`⚠️ Nenhuma UG foi importada na aba <strong>RMB_UG</strong> para o período <strong>${res.referencia}</strong>.`);
+    } else if (res.totalUgsCadastradas > 0 && res.ugsImportadas < res.totalUgsCadastradas) {
+      avisos.push(`⚠️ Atenção: Apenas <strong>${res.ugsImportadas} de ${res.totalUgsCadastradas} UGs</strong> cadastradas possuem dados importados em <strong>RMB_UG</strong> para <strong>${res.referencia}</strong>. A soma do SIADS pode estar parcial.`);
+    } else {
+      avisos.push(`✅ Base SIADS completa: <strong>${res.ugsImportadas} UG(s)</strong> consolidada(s) em <strong>RMB_UG</strong>.`);
+    }
+
+    if (!res.mapaSalvo) {
+      avisos.push(`ℹ️ Ainda não há fechamento salvo na aba <strong>MAPA_RMB</strong> para <strong>${res.referencia}</strong> (exibindo valores calculados dinamicamente do Mapa do RMB).`);
+    }
+
+    const temAlertaAmarelo = res.ugsImportadas === 0 || (res.totalUgsCadastradas > 0 && res.ugsImportadas < res.totalUgsCadastradas) || !res.mapaSalvo;
+    boxAlerta.className = `alert ${temAlertaAmarelo ? "alert-warning" : "alert-success"} py-2 px-3 mb-3`;
+    boxAlerta.style.fontSize = "13px";
+    boxAlerta.innerHTML = avisos.join("<br>");
+    boxAlerta.classList.remove("hidden");
+  }
+
+  function renderizarTabelaConciliacaoRmb() {
+    if (!dadosUltimaConciliacaoRmb) return;
+
+    const res = dadosUltimaConciliacaoRmb;
+    const filtro = document.getElementById("concilRmbFiltroStatus")?.value || "TODOS";
+    const container = document.getElementById("containerResultadoConcilRmb");
+    const corpo = document.getElementById("corpoTabelaConciliacaoRmb");
+    const rodape = document.getElementById("rodapeTabelaConciliacaoRmb");
+
+    container.classList.remove("hidden");
+    document.getElementById("badgePeriodoConcilRmb").innerText = `Referência: ${res.referencia}`;
+
+    // Atualiza KPIs Gerais (sempre sobre o total do período)
+    document.getElementById("kpiConcilSiads").innerText = formatarMoedaConcil(res.resumo.totalSiads);
+    document.getElementById("kpiConcilMapa").innerText = formatarMoedaConcil(res.resumo.totalMapa);
+
+    const elDif = document.getElementById("kpiConcilDiferenca");
+    elDif.innerText = formatarMoedaConcil(res.resumo.totalDiferenca);
+    elDif.className = `fs-5 fw-bold ${Math.abs(res.resumo.totalDiferenca) < 0.01 ? "text-success" : "text-danger"}`;
+
+    document.getElementById("kpiConcilStatusContas").innerHTML =
+      `<span class="text-success">${res.resumo.qtdConciliadas} conciliada(s)</span> · <span class="text-danger">${res.resumo.qtdDivergentes} divergente(s)</span>`;
+
+    const itensFiltrados = (res.itens || []).filter(item => {
+      if (filtro === "DIVERGENTES") return !item.conciliado;
+      if (filtro === "CONCILIADOS") return item.conciliado;
+      return true;
+    });
+
+    if (itensFiltrados.length === 0) {
+      corpo.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">Nenhuma conta encontrada para o filtro selecionado.</td></tr>`;
+      rodape.innerHTML = "";
+      return;
+    }
+
+    let htmlLinhas = "";
+    let somaSiadsExibida = 0;
+    let somaMapaExibida = 0;
+    let somaDifExibida = 0;
+
+    itensFiltrados.forEach(item => {
+      somaSiadsExibida += item.saldoSiads;
+      somaMapaExibida += item.saldoMapa;
+      somaDifExibida += item.diferenca;
+
+      const classeLinha = item.conciliado ? "" : "table-danger";
+      const classeDif = item.conciliado ? "text-success" : "text-danger fw-bold";
+      const badgeStatus = item.conciliado
+        ? `<span class="badge bg-success">✔ Conciliado</span>`
+        : `<span class="badge bg-danger">⚠ Divergente</span>`;
+
+      const qtdUgs = (item.detalhesUg || []).length;
+      const btnDetalhe = qtdUgs > 0
+        ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="abrirDetalheUgsConta('${item.conta}')">${qtdUgs} UG(s)</button>`
+        : `<span class="text-muted">0 UG</span>`;
+
+      htmlLinhas += `
+        <tr class="${classeLinha}">
+          <td class="text-center fw-bold font-monospace">${item.conta}</td>
+          <td class="text-end fw-bold">${formatarMoedaConcil(item.saldoSiads)}</td>
+          <td class="text-center">${btnDetalhe}</td>
+          <td class="text-end fw-bold">${formatarMoedaConcil(item.saldoMapa)}</td>
+          <td class="text-end ${classeDif}">${formatarMoedaConcil(item.diferenca)}</td>
+          <td class="text-center">${badgeStatus}</td>
+        </tr>
+      `;
+    });
+
+    corpo.innerHTML = htmlLinhas;
+    rodape.innerHTML = `
+      <tr>
+        <td class="text-center">TOTAL EXIBIDO</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(somaSiadsExibida)}</td>
+        <td class="text-center">${itensFiltrados.length} conta(s)</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(somaMapaExibida)}</td>
+        <td class="text-end ${Math.abs(somaDifExibida) < 0.01 ? "text-info" : "text-warning"}">${formatarMoedaConcil(somaDifExibida)}</td>
+        <td class="text-center">-</td>
+      </tr>
+    `;
+  }
+
+  function abrirDetalheUgsConta(conta) {
+    if (!dadosUltimaConciliacaoRmb) return;
+    const item = (dadosUltimaConciliacaoRmb.itens || []).find(i => i.conta === conta);
+    if (!item) return;
+
+    document.getElementById("tituloModalDetalheUgConcil").innerText =
+      `Conta ${item.conta} — Composição por UG (${dadosUltimaConciliacaoRmb.referencia})`;
+
+    const corpoModal = document.getElementById("corpoModalDetalheUgConcil");
+    let html = "";
+    let total = 0;
+
+    (item.detalhesUg || []).forEach(u => {
+      total += u.valor;
+      const nomeUg = [u.sigla, u.descricao].filter(Boolean).join(" - ") || "UG Cadastrada";
+      html += `
+        <tr>
+          <td class="text-center fw-bold">${u.ug}</td>
+          <td>${nomeUg}</td>
+          <td class="text-end fw-bold">${formatarMoedaConcil(u.valor)}</td>
+        </tr>
+      `;
+    });
+
+    html += `
+      <tr class="table-dark fw-bold">
+        <td colspan="2" class="text-end">SOMA DAS UGs NA CONTA ${item.conta}:</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(total)}</td>
+      </tr>
+    `;
+
+    corpoModal.innerHTML = html;
+
+    const modal = document.getElementById("modalDetalheUgConcil");
+    modal.classList.remove("hidden");
+    modal.style.display = "flex";
+  }
+
+  function fecharModalDetalheUgConcil() {
+    const modal = document.getElementById("modalDetalheUgConcil");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+  }
+
+  function exportarConciliacaoRmbExcel() {
+    if (!dadosUltimaConciliacaoRmb || !dadosUltimaConciliacaoRmb.itens) return;
+
+    const res = dadosUltimaConciliacaoRmb;
+    const estiloNum = "mso-number-format:'#,##0.00'; text-align: right;";
+    let xml = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"></head>
+      <body>
+        <table border="1">
+          <tr><th colspan="5" style="font-size:14pt;">CONCILIAÇÃO CONTÁBIL: RMB SIADS (SOMA UGs) x MAPA DO RMB</th></tr>
+          <tr><th colspan="5">Período de Referência: ${res.referencia} | UGs Importadas: ${res.ugsImportadas}</th></tr>
+          <tr>
+            <th>Conta Contábil</th>
+            <th>Saldo Atual SIADS (Soma UGs)</th>
+            <th>Saldo Atual Mapa do RMB</th>
+            <th>Diferença (SIADS - Mapa)</th>
+            <th>Situação</th>
+          </tr>
+    `;
+
+    res.itens.forEach(item => {
+      xml += `
+        <tr>
+          <td style="text-align:center;">${item.conta}</td>
+          <td style="${estiloNum}">${item.saldoSiads.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.saldoMapa.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.diferenca.toFixed(2)}</td>
+          <td style="text-align:center;">${item.conciliado ? "CONCILIADO" : "DIVERGENTE"}</td>
+        </tr>
+      `;
+    });
+
+    xml += `
+          <tr style="font-weight:bold;">
+            <td>TOTAL GERAL</td>
+            <td style="${estiloNum}">${res.resumo.totalSiads.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.totalMapa.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.totalDiferenca.toFixed(2)}</td>
+            <td>-</td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Conciliacao_RMB_${res.referencia.replace("/", "-")}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  // =========================================================================
+  // SOMATÓRIO DO RMB SIADS (CONSOLIDADO DE TODAS AS UGs POR CONTA CONTÁBIL)
+  // =========================================================================
+  let dadosUltimoSomatorioRmb = null;
+
+  function inicializarSomatorioRmbSiads() {
+    const inputRef = document.getElementById("somatorioRmbReferencia");
+    if (inputRef && !inputRef.value) {
+      const hoje = new Date();
+      const ano = hoje.getFullYear();
+      const mes = String(hoje.getMonth() + 1).padStart(2, "0");
+      inputRef.value = `${ano}-${mes}`;
+    }
+  }
+
+  function executarSomatorioRmbSiads() {
+    const inputRef = document.getElementById("somatorioRmbReferencia");
+    if (!inputRef || !inputRef.value) {
+      alert("Selecione o Período de Referência antes de consolidar.");
+      return;
+    }
+
+    const [ano, mes] = inputRef.value.split("-");
+    const referenciaFormatada = `${mes}/${ano}`;
+
+    const btn = document.getElementById("btnExecutarSomatorioRmb");
+    const btnExcel = document.getElementById("btnExportarSomatorioRmbExcel");
+    if (btn) {
+      btn.disabled = true;
+      btn.innerText = "⏳ Consolidando...";
+    }
+    if (btnExcel) btnExcel.disabled = true;
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = "📊 Consolidar RMB SIADS";
+        }
+
+        if (!res || !res.sucesso) {
+          alert(res && res.message ? res.message : "Erro ao processar o somatório do RMB SIADS.");
+          return;
+        }
+
+        dadosUltimoSomatorioRmb = res;
+        if (btnExcel) btnExcel.disabled = !res.itens || res.itens.length === 0;
+
+        exibirAlertaSomatorioRmb(res);
+        renderizarTabelaSomatorioRmb();
+      })
+      .withFailureHandler(function(err) {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerText = "📊 Consolidar RMB SIADS";
+        }
+        alert("Falha na comunicação com o servidor: " + (err && err.message ? err.message : err));
+      })
+      .gerarSomatorioRmbSiads(referenciaFormatada);
+  }
+
+  function exibirAlertaSomatorioRmb(res) {
+    const boxAlerta = document.getElementById("alertaSomatorioRmb");
+    if (!boxAlerta) return;
+
+    if (res.ugsImportadas === 0) {
+      boxAlerta.className = "alert alert-warning py-2 px-3 mb-3";
+      boxAlerta.style.fontSize = "13px";
+      boxAlerta.innerHTML = `⚠️ Nenhuma UG foi importada na aba <strong>RMB_UG</strong> para o período <strong>${res.referencia}</strong>.`;
+      boxAlerta.classList.remove("hidden");
+      return;
+    }
+
+    const parcial = res.totalUgsCadastradas > 0 && res.ugsImportadas < res.totalUgsCadastradas;
+    boxAlerta.className = `alert ${parcial ? "alert-warning" : "alert-success"} py-2 px-3 mb-3`;
+    boxAlerta.style.fontSize = "13px";
+    boxAlerta.innerHTML = parcial
+      ? `⚠️ Consolidado parcial: <strong>${res.ugsImportadas} de ${res.totalUgsCadastradas} UGs</strong> cadastradas possuem dados importados em <strong>RMB_UG</strong> para <strong>${res.referencia}</strong>.`
+      : `✅ Consolidado completo: <strong>${res.ugsImportadas} UG(s)</strong> somadas na aba <strong>RMB_UG</strong> para <strong>${res.referencia}</strong>.`;
+    boxAlerta.classList.remove("hidden");
+  }
+
+  function renderizarTabelaSomatorioRmb() {
+    if (!dadosUltimoSomatorioRmb) return;
+
+    const res = dadosUltimoSomatorioRmb;
+    const filtro = document.getElementById("somatorioRmbFiltroContas")?.value || "TODAS";
+    const container = document.getElementById("containerResultadoSomatorioRmb");
+    const corpo = document.getElementById("corpoTabelaSomatorioRmb");
+    const rodape = document.getElementById("rodapeTabelaSomatorioRmb");
+
+    container.classList.remove("hidden");
+    document.getElementById("badgePeriodoSomatorioRmb").innerText = `Referência: ${res.referencia} | ${res.ugsImportadas} UG(s)`;
+
+    // Atualiza cards de totais gerais do mês
+    document.getElementById("kpiSomRmbSaldoInicial").innerText = formatarMoedaConcil(res.resumo.saldoInicial);
+    document.getElementById("kpiSomRmbEntradas").innerText = formatarMoedaConcil(res.resumo.entradas);
+    document.getElementById("kpiSomRmbSaidas").innerText = formatarMoedaConcil(res.resumo.saidas);
+    document.getElementById("kpiSomRmbSaldoAtual").innerText = formatarMoedaConcil(res.resumo.saldoAtual);
+    document.getElementById("kpiSomRmbDepreciacaoMes").innerText = formatarMoedaConcil(res.resumo.depreciacaoMes);
+    document.getElementById("kpiSomRmbDepreciacaoAcum").innerText = formatarMoedaConcil(res.resumo.depreciacaoAcumulada);
+
+    const itensFiltrados = (res.itens || []).filter(item => {
+      const temValor =
+        Math.abs(item.saldoInicial) >= 0.01 ||
+        Math.abs(item.entradas) >= 0.01 ||
+        Math.abs(item.saidas) >= 0.01 ||
+        Math.abs(item.saldoAtual) >= 0.01 ||
+        Math.abs(item.depreciacaoMes) >= 0.01 ||
+        Math.abs(item.depreciacaoAcumulada) >= 0.01;
+
+      if (filtro === "COM_MOVIMENTO") return temValor;
+      if (filtro === "ZERADAS") return !temValor;
+      return true;
+    });
+
+    if (itensFiltrados.length === 0) {
+      corpo.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-4">Nenhuma conta encontrada para o período/filtro selecionado.</td></tr>`;
+      rodape.innerHTML = "";
+      return;
+    }
+
+    let htmlLinhas = "";
+    const tot = {
+      saldoInicial: 0,
+      entradas: 0,
+      saidas: 0,
+      saldoAtual: 0,
+      depreciacaoMes: 0,
+      depreciacaoAcumulada: 0
+    };
+
+    itensFiltrados.forEach(item => {
+      tot.saldoInicial += item.saldoInicial;
+      tot.entradas += item.entradas;
+      tot.saidas += item.saidas;
+      tot.saldoAtual += item.saldoAtual;
+      tot.depreciacaoMes += item.depreciacaoMes;
+      tot.depreciacaoAcumulada += item.depreciacaoAcumulada;
+
+      const tipEntradas = `Orçamentária: ${formatarMoedaConcil(item.entOrcamentaria)} | Extraorç.: ${formatarMoedaConcil(item.entExtra)} | Alt. Conta: ${formatarMoedaConcil(item.entAltConta)}`;
+      const tipSaidas = `Saída: ${formatarMoedaConcil(item.saidaNormal)} | Alt. Conta: ${formatarMoedaConcil(item.saidaAltConta)}`;
+
+      const qtdUgs = (item.detalhesUg || []).length;
+      const btnDetalhe = qtdUgs > 0
+        ? `<button type="button" class="btn btn-outline-secondary btn-sm py-0 px-2" onclick="abrirDetalheUgsSomatorioRmb('${item.conta}')">${qtdUgs} UG(s)</button>`
+        : `<span class="text-muted">0 UG</span>`;
+
+      htmlLinhas += `
+        <tr>
+          <td class="text-center">
+            <span class="fw-bold font-monospace">${item.conta}</span>
+            ${item.contaDepreciacao ? `<div class="text-muted" style="font-size: 10.5px;">Dep: ${item.contaDepreciacao}</div>` : ""}
+          </td>
+          <td class="text-center">${btnDetalhe}</td>
+          <td class="text-end">${formatarMoedaConcil(item.saldoInicial)}</td>
+          <td class="text-end text-success fw-semibold" title="${tipEntradas}">${formatarMoedaConcil(item.entradas)}</td>
+          <td class="text-end text-danger fw-semibold" title="${tipSaidas}">${formatarMoedaConcil(item.saidas)}</td>
+          <td class="text-end fw-bold text-primary">${formatarMoedaConcil(item.saldoAtual)}</td>
+          <td class="text-end">${formatarMoedaConcil(item.depreciacaoMes)}</td>
+          <td class="text-end text-secondary">${formatarMoedaConcil(item.depreciacaoAcumulada)}</td>
+        </tr>
+      `;
+    });
+
+    corpo.innerHTML = htmlLinhas;
+    rodape.innerHTML = `
+      <tr>
+        <td class="text-center">TOTAL GERAL</td>
+        <td class="text-center">${itensFiltrados.length} conta(s)</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(tot.saldoInicial)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(tot.entradas)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(tot.saidas)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(tot.saldoAtual)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(tot.depreciacaoMes)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(tot.depreciacaoAcumulada)}</td>
+      </tr>
+    `;
+  }
+
+  function abrirDetalheUgsSomatorioRmb(conta) {
+    if (!dadosUltimoSomatorioRmb) return;
+    const item = (dadosUltimoSomatorioRmb.itens || []).find(i => i.conta === conta);
+    if (!item) return;
+
+    document.getElementById("tituloModalDetalheUgSomatorioRmb").innerText =
+      `Conta ${item.conta} — Detalhamento por UG (${dadosUltimoSomatorioRmb.referencia})`;
+
+    const corpoModal = document.getElementById("corpoModalDetalheUgSomatorioRmb");
+    let html = "";
+    const soma = {
+      saldoInicial: 0,
+      entradas: 0,
+      saidas: 0,
+      saldoAtual: 0,
+      depreciacaoMes: 0,
+      depreciacaoAcumulada: 0
+    };
+
+    (item.detalhesUg || []).forEach(u => {
+      soma.saldoInicial += u.saldoInicial;
+      soma.entradas += u.entradas;
+      soma.saidas += u.saidas;
+      soma.saldoAtual += u.saldoAtual;
+      soma.depreciacaoMes += u.depreciacaoMes;
+      soma.depreciacaoAcumulada += u.depreciacaoAcumulada;
+
+      const nomeUg = [u.sigla, u.descricao].filter(Boolean).join(" - ") || "UG Cadastrada";
+      html += `
+        <tr>
+          <td class="text-center fw-bold">${u.ug}</td>
+          <td>${nomeUg}</td>
+          <td class="text-end">${formatarMoedaConcil(u.saldoInicial)}</td>
+          <td class="text-end text-success">${formatarMoedaConcil(u.entradas)}</td>
+          <td class="text-end text-danger">${formatarMoedaConcil(u.saidas)}</td>
+          <td class="text-end fw-bold text-primary">${formatarMoedaConcil(u.saldoAtual)}</td>
+          <td class="text-end">${formatarMoedaConcil(u.depreciacaoMes)}</td>
+          <td class="text-end text-secondary">${formatarMoedaConcil(u.depreciacaoAcumulada)}</td>
+        </tr>
+      `;
+    });
+
+    html += `
+      <tr class="table-dark fw-bold">
+        <td colspan="2" class="text-end">TOTAL DA CONTA ${item.conta}:</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(soma.saldoInicial)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(soma.entradas)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(soma.saidas)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(soma.saldoAtual)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(soma.depreciacaoMes)}</td>
+        <td class="text-end text-warning">${formatarMoedaConcil(soma.depreciacaoAcumulada)}</td>
+      </tr>
+    `;
+
+    corpoModal.innerHTML = html;
+
+    const modal = document.getElementById("modalDetalheUgSomatorioRmb");
+    modal.classList.remove("hidden");
+    modal.style.display = "flex";
+  }
+
+  function fecharModalDetalheUgSomatorioRmb() {
+    const modal = document.getElementById("modalDetalheUgSomatorioRmb");
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+  }
+
+  function exportarSomatorioRmbSiadsExcel() {
+    if (!dadosUltimoSomatorioRmb || !dadosUltimoSomatorioRmb.itens) return;
+
+    const res = dadosUltimoSomatorioRmb;
+    const estiloNum = "mso-number-format:'#,##0.00'; text-align: right;";
+    let xml = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"></head>
+      <body>
+        <table border="1">
+          <tr><th colspan="13" style="font-size:14pt;">SOMATÓRIO CONSOLIDADO DO RMB SIADS POR CONTA CONTÁBIL</th></tr>
+          <tr><th colspan="13">Período de Referência: ${res.referencia} | UGs Consolidadas: ${res.ugsImportadas}</th></tr>
+          <tr>
+            <th>Conta Contábil</th>
+            <th>Conta Depreciação</th>
+            <th>Qtd. UGs</th>
+            <th>Saldo Inicial</th>
+            <th>Entrada Orçamentária</th>
+            <th>Entrada Extraorçamentária</th>
+            <th>Entrada Alt. Conta</th>
+            <th>Total Entradas</th>
+            <th>Saída</th>
+            <th>Saída Alt. Conta</th>
+            <th>Total Saídas</th>
+            <th>Saldo Atual</th>
+            <th>Depreciação (Mês)</th>
+            <th>Depreciação Acumulada</th>
+          </tr>
+    `;
+
+    res.itens.forEach(item => {
+      xml += `
+        <tr>
+          <td style="text-align:center;">${item.conta}</td>
+          <td style="text-align:center;">${item.contaDepreciacao || ""}</td>
+          <td style="text-align:center;">${(item.detalhesUg || []).length}</td>
+          <td style="${estiloNum}">${item.saldoInicial.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.entOrcamentaria.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.entExtra.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.entAltConta.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.entradas.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.saidaNormal.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.saidaAltConta.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.saidas.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.saldoAtual.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.depreciacaoMes.toFixed(2)}</td>
+          <td style="${estiloNum}">${item.depreciacaoAcumulada.toFixed(2)}</td>
+        </tr>
+      `;
+    });
+
+    xml += `
+          <tr style="font-weight:bold;">
+            <td colspan="3">TOTAL GERAL</td>
+            <td style="${estiloNum}">${res.resumo.saldoInicial.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.entOrcamentaria.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.entExtra.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.entAltConta.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.entradas.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.saidaNormal.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.saidaAltConta.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.saidas.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.saldoAtual.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.depreciacaoMes.toFixed(2)}</td>
+            <td style="${estiloNum}">${res.resumo.depreciacaoAcumulada.toFixed(2)}</td>
+          </tr>
+        </table>
+      </body>
+      </html>
+    `;
+
+    const blob = new Blob([xml], { type: "application/vnd.ms-excel;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Somatorio_RMB_SIADS_${res.referencia.replace("/", "-")}.xls`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+  
+</script>

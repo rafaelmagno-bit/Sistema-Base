@@ -1,53 +1,550 @@
+<!-- Biblioteca PDF.js (leitura local do PDF no navegador, sem salvar no Drive) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 <script>
-function processarArquivoRmb() {
-  const inputArquivo = document.getElementById("rmbArquivo");
-  const referencia = document.getElementById("rmbReferencia").value;
-  const ug = document.getElementById("rmbUg").value;
-
-  if (!inputArquivo.files || inputArquivo.files.length === 0) {
-    alert("Por favor, selecione o arquivo .txt do RMB para importar.");
-    return;
+  if (typeof pdfjsLib !== "undefined") {
+    pdfjsLib.GlobalWorkerOptions.workerSrc =
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
   }
 
-  const arquivo = inputArquivo.files[0];
-  const reader = new FileReader();
+  let estadoStatusUgsRmb = {
+    referencia: "",
+    lista: [],
+    filtroAtual: "TODAS"
+  };
 
-  // Aciona o carregador visual global
-  if (typeof mostrarLoader === "function") mostrarLoader();
+  function parseNumeroBrRmb(str) {
+    if (!str) return 0;
+    const limpo = String(str).replace(/\./g, "").replace(",", ".").trim();
+    const val = parseFloat(limpo);
+    return isNaN(val) ? 0 : val;
+  }
 
-  reader.onload = function(e) {
-    const textoArquivo = e.target.result;
+  function normalizarTextoRmb(str) {
+    return String(str || "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toUpperCase();
+  }
 
-    const payload = {
-      referencia: referencia,
-      ug: ug,
-      txtContent: textoArquivo
-    };
+  function obterRotuloUgRmb(codUg) {
+    const cod = String(codUg || "").trim();
+    if (Array.isArray(window.cacheUGs)) {
+      const info = window.cacheUGs.find(u => String(u.ug).trim() === cod);
+      if (info) {
+        return info.sigla ? `${cod} - ${info.sigla}` : `${cod} - ${info.descricao}`;
+      }
+    }
+    return cod;
+  }
+
+  /**
+   * Consulta no back-end quais UGs já foram importadas no período selecionado
+   */
+  function atualizarStatusUgsRmb() {
+    const inputRef = document.getElementById("rmbReferencia");
+    const cardStatus = document.getElementById("cardStatusUgsRmb");
+    const grid = document.getElementById("gridChipsUgsRmb");
+    const badgePeriodo = document.getElementById("badgePeriodoStatusRmb");
+    const contador = document.getElementById("contadorProgressoRmb");
+    const barra = document.getElementById("barraProgressoRmb");
+
+    if (!inputRef || !cardStatus || !grid) return;
+
+    const val = inputRef.value;
+    if (!val) {
+      cardStatus.classList.add("hidden");
+      return;
+    }
+
+    const partes = val.split("-");
+    const referenciaFormatada = `${partes[1]}/${partes[0]}`;
+
+    cardStatus.classList.remove("hidden");
+    if (badgePeriodo) badgePeriodo.innerText = referenciaFormatada;
+    if (contador) contador.innerText = "Consultando planilha...";
+    if (barra) barra.style.width = "0%";
+    grid.innerHTML = '<span class="text-muted small">Carregando situação das UGs...</span>';
 
     google.script.run
       .withSuccessHandler(function(resp) {
-        if (typeof esconderLoader === "function") esconderLoader();
-        if (resp === "OK") {
-          if (typeof abrirModal === "function") {
-            abrirModal("Sucesso", "O arquivo RMB do SIADS foi processado e importado com sucesso!");
-          } else {
-            alert("O arquivo RMB do SIADS foi processado e importado com sucesso!");
-          }
-          document.getElementById("formImportarRmb").reset();
+        if (!resp || !resp.sucesso) {
+          grid.innerHTML = `<span class="text-danger small">${resp?.message || "Erro ao consultar UGs."}</span>`;
+          return;
         }
+
+        estadoStatusUgsRmb.referencia = resp.referencia;
+        estadoStatusUgsRmb.lista = resp.ugs || [];
+        renderizarChipsStatusRmb();
       })
       .withFailureHandler(function(err) {
-        if (typeof esconderLoader === "function") esconderLoader();
-        if (typeof abrirModal === "function") {
-          abrirModal("Erro no Processamento", err.message);
-        } else {
-          alert("Erro no processamento: " + err.message);
-        }
+        grid.innerHTML = `<span class="text-danger small">Falha ao verificar UGs: ${err.message}</span>`;
       })
-      .processarERegistrarRmb(payload);
-  };
+      .consultarStatusImportacaoRmbUg(referenciaFormatada);
+  }
 
-  // Dispara a leitura nativa do arquivo texto
-  reader.readAsText(arquivo, "UTF-8");
-}
+  function filtrarChipsStatusRmb(filtro, btnClicado) {
+    estadoStatusUgsRmb.filtroAtual = filtro;
+
+    const grupo = document.querySelectorAll("#cardStatusUgsRmb [data-filtro-ug]");
+    grupo.forEach(b => b.classList.remove("active"));
+    if (btnClicado) btnClicado.classList.add("active");
+
+    renderizarChipsStatusRmb();
+  }
+
+  function renderizarChipsStatusRmb() {
+    const grid = document.getElementById("gridChipsUgsRmb");
+    const contador = document.getElementById("contadorProgressoRmb");
+    const barra = document.getElementById("barraProgressoRmb");
+    if (!grid) return;
+
+    const lista = estadoStatusUgsRmb.lista || [];
+    const total = lista.length;
+    const importadas = lista.filter(u => u.importada).length;
+    const faltando = total - importadas;
+    const percentual = total > 0 ? Math.round((importadas / total) * 100) : 0;
+
+    if (contador) {
+      contador.innerHTML = `<span class="text-success">${importadas} importada(s)</span> · <span class="text-secondary">${faltando} pendente(s)</span> de ${total}`;
+    }
+    if (barra) {
+      barra.style.width = percentual + "%";
+    }
+
+    // Atualiza contadores nos botões de filtro
+    const btnTodas = document.querySelector('#cardStatusUgsRmb [data-filtro-ug="TODAS"]');
+    const btnFaltando = document.querySelector('#cardStatusUgsRmb [data-filtro-ug="FALTANDO"]');
+    const btnImportadas = document.querySelector('#cardStatusUgsRmb [data-filtro-ug="IMPORTADAS"]');
+    if (btnTodas) btnTodas.innerText = `Todas (${total})`;
+    if (btnFaltando) btnFaltando.innerText = `Faltando (${faltando})`;
+    if (btnImportadas) btnImportadas.innerText = `Importadas (${importadas})`;
+
+    const filtrada = lista.filter(item => {
+      if (estadoStatusUgsRmb.filtroAtual === "IMPORTADAS") return item.importada;
+      if (estadoStatusUgsRmb.filtroAtual === "FALTANDO") return !item.importada;
+      return true;
+    });
+
+    if (filtrada.length === 0) {
+      grid.innerHTML = '<span class="text-muted small">Nenhuma UG nesta categoria.</span>';
+      return;
+    }
+
+    grid.innerHTML = filtrada.map(item => {
+      const siglaOuDesc = item.sigla || (item.descricao ? item.descricao.substring(0, 18) : "");
+      const rotulo = siglaOuDesc ? `${item.ug} · ${siglaOuDesc}` : item.ug;
+
+      if (item.importada) {
+        const tooltip = `${item.ug}${item.descricao ? " - " + item.descricao : ""}\nStatus: Importada (${item.qtdContas} conta(s))${item.dataImportacao ? " em " + item.dataImportacao : ""}`;
+        return `
+          <span title="${tooltip.replace(/"/g, '&quot;')}"
+                style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; background-color: #e8f5e9; color: #1b5e20; border: 1px solid #a5d6a7; cursor: default;">
+            <span>✓</span>
+            <span>${rotulo}</span>
+          </span>
+        `;
+      } else {
+        const tooltip = `${item.ug}${item.descricao ? " - " + item.descricao : ""}\nStatus: Pendente de importação`;
+        return `
+          <span title="${tooltip.replace(/"/g, '&quot;')}"
+                style="display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 500; background-color: #f8f9fa; color: #6c757d; border: 1px dashed #cbd5e1; cursor: default;">
+            <span style="font-size: 0.7rem;">○</span>
+            <span>${rotulo}</span>
+          </span>
+        `;
+      }
+    }).join("");
+  }
+
+  /**
+   * Extrai linhas visuais ordenadas (topo -> base, esquerda -> direita) de todas as páginas do PDF
+   */
+  async function extrairLinhasVisuaisPdf(arrayBuffer) {
+    const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+    const todasLinhas = [];
+
+    for (let numPag = 1; numPag <= pdf.numPages; numPag++) {
+      const page = await pdf.getPage(numPag);
+      const textContent = await page.getTextContent();
+      const gruposY = [];
+
+      textContent.items.forEach(item => {
+        const texto = String(item.str || "").trim();
+        if (!texto) return;
+
+        const x = item.transform[4];
+        const y = item.transform[5];
+
+        let linhaGrupo = gruposY.find(g => Math.abs(g.y - y) <= 2.8);
+        if (!linhaGrupo) {
+          linhaGrupo = { y: y, itens: [] };
+          gruposY.push(linhaGrupo);
+        }
+        linhaGrupo.itens.push({ x, y, texto });
+      });
+
+      gruposY.sort((a, b) => b.y - a.y);
+
+      gruposY.forEach((grupo, idxLinha) => {
+        grupo.itens.sort((a, b) => a.x - b.x);
+        const textoLinha = grupo.itens.map(i => i.texto).join(" ").replace(/\s+/g, " ").trim();
+        todasLinhas.push({
+          pagina: numPag,
+          indiceNaPagina: idxLinha,
+          texto: textoLinha,
+          itens: grupo.itens
+        });
+      });
+    }
+
+    return todasLinhas;
+  }
+
+  /**
+   * Interpreta um PDF do RMB SIADS contendo 1 ou várias UGs e agrupa os blocos por UG
+   */
+  function parsearConteudoPdfRmb(linhasVisuais, nomeArquivo) {
+    const EVENTOS_PADRAO = [
+      "SALDO ANTERIOR",
+      "ENTRADA ORCAMENTARIA",
+      "ENTRADA EXTRA ORCAMENTARIA",
+      "ENTRADA ALTERACAO DE CONTA",
+      "SAIDA",
+      "SAIDA ALTERACAO DE CONTA",
+      "DEPRECIACAO",
+      "SALDO ATUAL"
+    ];
+
+    const matchUgNomeArquivo = String(nomeArquivo || "").match(/\b(\d{6})\b/);
+    const ugFallbackArquivo = matchUgNomeArquivo ? matchUgNomeArquivo[1] : "";
+
+    const mapaUgs = {};
+    let ugAtual = "";
+    let blocoAtual = null;
+    let xColDepreciacao = null;
+    let emSecaoTotais = false;
+    let emCabecalhoPagina = true;
+    let paginaAnterior = 0;
+
+    const garantirRegistroUg = (codUg) => {
+      if (!mapaUgs[codUg]) {
+        mapaUgs[codUg] = {
+          ug: codUg,
+          referencia: "",
+          contas: []
+        };
+      }
+      return mapaUgs[codUg];
+    };
+
+    const criarNovoBloco = (contaPatrimonial) => {
+      const eventos = {};
+      EVENTOS_PADRAO.forEach(ev => {
+        eventos[ev] = { lancado: 0, depreciado: 0 };
+      });
+      return {
+        conta: contaPatrimonial.replace(/\./g, ""),
+        contaDepreciacao: "123810100",
+        eventos: eventos
+      };
+    };
+
+    const finalizarBlocoAtual = () => {
+      if (blocoAtual && ugAtual) {
+        garantirRegistroUg(ugAtual).contas.push(blocoAtual);
+      }
+      blocoAtual = null;
+    };
+
+    for (let i = 0; i < linhasVisuais.length; i++) {
+      const linha = linhasVisuais[i];
+      const norm = normalizarTextoRmb(linha.texto);
+
+      if (linha.pagina !== paginaAnterior) {
+        paginaAnterior = linha.pagina;
+        emCabecalhoPagina = true;
+        emSecaoTotais = false;
+      }
+
+      if (
+        norm.includes("GESTAO:") ||
+        norm.includes("RELATORIO DE MOVIMENTACAO") ||
+        norm.includes("REFERENCIA:")
+      ) {
+        emCabecalhoPagina = true;
+        emSecaoTotais = false;
+      }
+
+      if (emCabecalhoPagina) {
+        const semDatas = norm.replace(/\b\d{2}\/\d{2}\/\d{4}\b/g, "").replace(/\b\d{2}\/\d{4}\b/g, "");
+        const matchUg6 = semDatas.match(/\b(\d{6})\b/);
+
+        if (matchUg6) {
+          const ugDetectada = matchUg6[1];
+          if (ugDetectada !== ugAtual) {
+            finalizarBlocoAtual();
+            ugAtual = ugDetectada;
+          }
+          garantirRegistroUg(ugAtual);
+        }
+      }
+
+      const matchRef = norm.match(/REFERENCIA:\s*(\d{2}\/\d{4})/);
+      if (matchRef) {
+        if (!ugAtual && ugFallbackArquivo) {
+          ugAtual = ugFallbackArquivo;
+        }
+        if (ugAtual) {
+          garantirRegistroUg(ugAtual).referencia = matchRef[1];
+        }
+        continue;
+      }
+
+      const itemDepHeader = linha.itens.find(it =>
+        normalizarTextoRmb(it.texto).includes("DEPRECIACAO ACUM")
+      );
+      if (itemDepHeader) {
+        xColDepreciacao = itemDepHeader.x;
+      }
+
+      if (norm.includes("TOTAIS") || norm.includes("TOTAL GERAL")) {
+        finalizarBlocoAtual();
+        emSecaoTotais = true;
+        emCabecalhoPagina = false;
+        continue;
+      }
+
+      if (emSecaoTotais) continue;
+
+      if (!norm.includes("(12.")) {
+        const matchConta = norm.match(/\b(12\.\d{3}\.\d{2}\.\d{2})\b/);
+        if (matchConta) {
+          emCabecalhoPagina = false;
+
+          if (!ugAtual && ugFallbackArquivo) {
+            ugAtual = ugFallbackArquivo;
+          }
+          if (!ugAtual) {
+            continue;
+          }
+
+          finalizarBlocoAtual();
+          blocoAtual = criarNovoBloco(matchConta[1]);
+          continue;
+        }
+      }
+
+      if (!blocoAtual) continue;
+
+      const matchContaDep = norm.match(/\(\s*(12\.38\d\.\d{2}\.\d{2})\s*\)/);
+      if (matchContaDep) {
+        blocoAtual.contaDepreciacao = matchContaDep[1].replace(/\./g, "");
+        continue;
+      }
+
+      let chaveEvento = null;
+      if (norm.includes("SALDO ANTERIOR")) chaveEvento = "SALDO ANTERIOR";
+      else if (norm.includes("ENTRADA EXTRA")) chaveEvento = "ENTRADA EXTRA ORCAMENTARIA";
+      else if (norm.includes("ENTRADA ORCAMENTARIA")) chaveEvento = "ENTRADA ORCAMENTARIA";
+      else if (norm.includes("ENTRADA ALTERACAO DE CONTA")) chaveEvento = "ENTRADA ALTERACAO DE CONTA";
+      else if (norm.includes("SAIDA ALTERACAO DE CONTA")) chaveEvento = "SAIDA ALTERACAO DE CONTA";
+      else if (norm.includes("SAIDA") && !norm.includes("ALTERACAO")) chaveEvento = "SAIDA";
+      else if (norm.includes("DEPRECIACAO") && !norm.includes("ACUM")) chaveEvento = "DEPRECIACAO";
+      else if (norm.includes("SALDO ATUAL")) chaveEvento = "SALDO ATUAL";
+
+      if (chaveEvento) {
+        const valoresEncontrados = linha.texto.match(/-?\d{1,3}(?:\.\d{3})*,\d{2}/g) || [];
+
+        if (valoresEncontrados.length >= 2) {
+          blocoAtual.eventos[chaveEvento].lancado = parseNumeroBrRmb(valoresEncontrados[0]);
+          blocoAtual.eventos[chaveEvento].depreciado = parseNumeroBrRmb(valoresEncontrados[1]);
+        } else if (valoresEncontrados.length === 1) {
+          const itemValor = linha.itens.find(it => it.texto.includes(valoresEncontrados[0]));
+          if (itemValor && xColDepreciacao !== null && itemValor.x >= xColDepreciacao - 25) {
+            blocoAtual.eventos[chaveEvento].depreciado = parseNumeroBrRmb(valoresEncontrados[0]);
+          } else {
+            blocoAtual.eventos[chaveEvento].lancado = parseNumeroBrRmb(valoresEncontrados[0]);
+          }
+        }
+      }
+    }
+
+    finalizarBlocoAtual();
+
+    return Object.values(mapaUgs).filter(item => item.contas.length > 0);
+  }
+
+  /**
+   * Fluxo principal: lê um ou mais PDFs (com 1 ou várias UGs) e grava tudo em RMB_UG
+   */
+  async function processarArquivoRmb() {
+    const referenciaInput = document.getElementById("rmbReferencia").value;
+    const inputArquivo = document.getElementById("rmbArquivo");
+    const btn = document.getElementById("btnProcessarRmb");
+
+    if (!referenciaInput) {
+      alert("Selecione o Período de Referência antes de importar.");
+      return;
+    }
+
+    if (!inputArquivo.files || inputArquivo.files.length === 0) {
+      alert("Selecione pelo menos um arquivo .pdf do RMB para importar.");
+      return;
+    }
+
+    if (typeof pdfjsLib === "undefined") {
+      alert("A biblioteca de leitura de PDF ainda está carregando. Aguarde alguns segundos e tente novamente.");
+      return;
+    }
+
+    const partesData = referenciaInput.split("-");
+    const referenciaFormatada = `${partesData[1]}/${partesData[0]}`;
+    const arquivos = Array.from(inputArquivo.files);
+
+    btn.disabled = true;
+    if (typeof mostrarLoader === "function") mostrarLoader();
+
+    try {
+      const lotesPorUg = {};
+
+      for (const arquivo of arquivos) {
+        const arrayBuffer = await arquivo.arrayBuffer();
+        const linhasVisuais = await extrairLinhasVisuaisPdf(arrayBuffer);
+
+        if (!linhasVisuais || linhasVisuais.length === 0) {
+          throw new Error(
+            `O arquivo "${arquivo.name}" não contém texto selecionável. Exporte o relatório diretamente em PDF pelo SIADS.`
+          );
+        }
+
+        const lotesArquivo = parsearConteudoPdfRmb(linhasVisuais, arquivo.name);
+
+        if (!lotesArquivo || lotesArquivo.length === 0) {
+          const amostra = linhasVisuais.slice(0, 5).map(l => l.texto).join(" | ");
+          throw new Error(
+            `Nenhuma UG ou conta contábil do RMB foi identificada no arquivo "${arquivo.name}". Início lido no PDF: "${amostra}"`
+          );
+        }
+
+        for (const lote of lotesArquivo) {
+          if (lote.referencia && lote.referencia !== referenciaFormatada) {
+            throw new Error(
+              `Divergência de Referência no arquivo "${arquivo.name}" (UG ${lote.ug}): você selecionou ${referenciaFormatada}, mas o relatório é referente a ${lote.referencia}.`
+            );
+          }
+
+          if (!lotesPorUg[lote.ug]) {
+            lotesPorUg[lote.ug] = {
+              ug: lote.ug,
+              referencia: referenciaFormatada,
+              contas: []
+            };
+          }
+          lotesPorUg[lote.ug].contas.push(...lote.contas);
+        }
+      }
+
+      const listaLotes = Object.values(lotesPorUg);
+      const payload = {
+        referencia: referenciaFormatada,
+        lotes: listaLotes
+      };
+
+      google.script.run
+        .withSuccessHandler(function(resp) {
+          if (typeof esconderLoader === "function") esconderLoader();
+          btn.disabled = false;
+
+          if (resp && resp.sucesso) {
+            renderizarResumoImportacaoRmb(payload, resp);
+            atualizarStatusUgsRmb(); // Atualiza os chips de status imediatamente
+
+            const resumoUgsTexto = resp.detalhesUgs
+              .map(d => {
+                const tagSubst = d.substituiuAnterior ? " (substituída)" : "";
+                return `• ${obterRotuloUgRmb(d.ug)}: ${d.contasImportadas} conta(s)${tagSubst}`;
+              })
+              .join("\n");
+
+            const msg =
+              `Importação concluída com sucesso!\n` +
+              `• Referência: ${resp.referencia}\n` +
+              `• Total: ${resp.ugsProcessadas} UG(s) | ${resp.totalContasImportadas} conta(s) (${resp.totalLinhasGravadas} linhas)\n\n` +
+              `Detalhamento por UG:\n${resumoUgsTexto}`;
+
+            if (typeof abrirModal === "function") {
+              abrirModal("RMB Importado com Sucesso", msg.replace(/\n/g, "<br>"));
+            } else {
+              alert(msg);
+            }
+
+            document.getElementById("rmbArquivo").value = "";
+          } else {
+            alert("Erro ao gravar na planilha: " + (resp?.message || "Erro desconhecido."));
+          }
+        })
+        .withFailureHandler(function(err) {
+          if (typeof esconderLoader === "function") esconderLoader();
+          btn.disabled = false;
+          alert("Falha na gravação: " + err.message);
+        })
+        .processarERegistrarRmbUg(payload);
+
+    } catch (erro) {
+      if (typeof esconderLoader === "function") esconderLoader();
+      btn.disabled = false;
+      if (typeof abrirModal === "function") {
+        abrirModal("Erro na Leitura do PDF", erro.message);
+      } else {
+        alert(erro.message);
+      }
+    }
+  }
+
+  /**
+   * Exibe na tela a tabela consolidada de todas as UGs e contas importadas
+   */
+  function renderizarResumoImportacaoRmb(payload, resp) {
+    const container = document.getElementById("containerResumoImportacaoRmb");
+    const tbody = document.getElementById("corpoResumoImportacaoRmb");
+    const badge = document.getElementById("badgeResumoRmb");
+    if (!container || !tbody) return;
+
+    const fmt = (v) => Number(v || 0).toLocaleString("pt-BR", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2
+    });
+
+    const linhasHtml = [];
+    payload.lotes.forEach(lote => {
+      const rotuloUg = obterRotuloUgRmb(lote.ug);
+      lote.contas.forEach(c => {
+        const ev = c.eventos;
+        linhasHtml.push(`
+          <tr>
+            <td class="text-center fw-bold text-dark">${rotuloUg}</td>
+            <td class="text-center fw-bold">${c.conta}</td>
+            <td class="text-center text-muted">${c.contaDepreciacao}</td>
+            <td class="text-end">${fmt(ev["SALDO ANTERIOR"]?.lancado)}</td>
+            <td class="text-end">${fmt(ev["ENTRADA ORCAMENTARIA"]?.lancado)}</td>
+            <td class="text-end">${fmt(ev["ENTRADA EXTRA ORCAMENTARIA"]?.lancado)}</td>
+            <td class="text-end">${fmt(ev["ENTRADA ALTERACAO DE CONTA"]?.lancado)}</td>
+            <td class="text-end">${fmt(ev["SAIDA"]?.lancado)}</td>
+            <td class="text-end">${fmt(ev["SAIDA ALTERACAO DE CONTA"]?.lancado)}</td>
+            <td class="text-end fw-bold text-primary">${fmt(ev["SALDO ATUAL"]?.lancado)}</td>
+            <td class="text-end text-secondary">${fmt(ev["SALDO ATUAL"]?.depreciado)}</td>
+          </tr>
+        `);
+      });
+    });
+
+    tbody.innerHTML = linhasHtml.join("");
+
+    if (badge) {
+      badge.innerText = `Ref. ${resp.referencia} | ${resp.ugsProcessadas} UG(s) | ${resp.totalContasImportadas} contas`;
+    }
+    container.classList.remove("hidden");
+  }
 </script>

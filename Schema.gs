@@ -27,9 +27,15 @@ const COL = {
   ORDEM_ITEM_NF: 22,
   CADMAT: 23,
   INFO_COMPLEMENTAR: 24,
-  MARCA: 25, // Novo campo solicitado no layout
+  MARCA: 25,
   CONTA: 26,
   QUANTIDADE: 27,
   VALOR_UNIT_COM_RATEIO: 28,
-  TOTAL_ITEM_COM_FRETE: 29
+  TOTAL_ITEM_COM_FRETE: 29,
+  TOMBAMENTO: 30,        // AE
+  NL: 31,                // AF
+  STATUS: 32,            // AG ("ATIVO" ou "ANULADO")
+  USUARIO_ANULACAO: 33,  // AH
+  DATA_ANULACAO: 34,     // AI
+  MOTIVO_ANULACAO: 35    // AJ
 };

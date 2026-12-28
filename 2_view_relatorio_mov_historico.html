@@ -1,0 +1,310 @@
+<div id="abaRelatorioMovimentacoesHistorico" class="hidden">
+  <style>
+    .kpi-card-movh {
+      background: #fff;
+      border-radius: 8px;
+      padding: 16px 18px;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #1F4E78;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+      height: 100%;
+    }
+    .kpi-card-movh.info { border-left-color: #0284c7; }
+    .kpi-card-movh.verde { border-left-color: #16a34a; }
+    .kpi-card-movh.roxo { border-left-color: #7c3aed; }
+    .kpi-card-movh.alerta { border-left-color: #d97706; }
+    .kpi-titulo-movh {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #64748b;
+      letter-spacing: 0.4px;
+      margin-bottom: 6px;
+    }
+    .kpi-valor-movh {
+      font-size: 20px;
+      font-weight: 800;
+      color: #0f172a;
+      line-height: 1.2;
+    }
+    .kpi-sub-movh {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .badge-movh-fonte {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+    .badge-movh-2325 { background: #e0f2fe; color: #0369a1; }
+    .badge-movh-2026 { background: #fef3c7; color: #92400e; }
+    .badge-movh-concluido {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: #dcfce7;
+      color: #15803d;
+    }
+    .sub-unid-movh {
+      display: block;
+      font-size: 10.5px;
+      color: #64748b;
+      margin-top: 2px;
+    }
+  </style>
+
+  <div class="home-container" style="padding-top: 0; margin-top: 0;">
+    <div class="home-header" style="margin-bottom: 18px; text-align: left; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+      <div>
+        <h1 style="margin-top: 0;">🔄 Relatório de Movimentação — Controles Anteriores (2023 – Início 2026)</h1>
+        <p>Consulta histórica consolidada por <strong>Unidade Gestora (UG)</strong> das movimentações e recolhimentos patrimoniais.</p>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <button type="button" onclick="gerarRelatorioMovHistorico(true)" title="Recarregar dados direto das planilhas externas"
+                style="background: #f1f5f9; color: #334155; border: 1px solid #cbd5e1; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12.5px;">
+          🔄 Sincronizar Planilhas
+        </button>
+      </div>
+    </div>
+
+    <!-- FILTROS -->
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <div class="section-title" style="margin: 0;">Filtros de Consulta Histórica</div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" onclick="aplicarAtalhoAnoMovHistorico('2023')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Ano 2023</button>
+          <button type="button" onclick="aplicarAtalhoAnoMovHistorico('2024')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Ano 2024</button>
+          <button type="button" onclick="aplicarAtalhoAnoMovHistorico('2025')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Ano 2025</button>
+          <button type="button" onclick="aplicarAtalhoAnoMovHistorico('2026')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Início 2026</button>
+          <button type="button" onclick="aplicarAtalhoAnoMovHistorico('')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Todo o Histórico</button>
+        </div>
+      </div>
+
+      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; gap: 12px;">
+        <div>
+          <label for="movHistFiltroFonte">Planilha de Origem</label>
+          <select id="movHistFiltroFonte">
+            <option value="">Todas (2023 a Início 2026)</option>
+            <option value="HIST_MOV_23_25">Controle 2023 / 2024 / 2025</option>
+            <option value="HIST_MOV_2026_INI">Controle Início 2026</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="movHistFiltroDataInicio">Data Inicial</label>
+          <input type="date" id="movHistFiltroDataInicio">
+        </div>
+
+        <div>
+          <label for="movHistFiltroDataFim">Data Final</label>
+          <input type="date" id="movHistFiltroDataFim">
+        </div>
+
+        <div>
+          <label for="movHistFiltroTipo">Tipo de Movimentação</label>
+          <select id="movHistFiltroTipo">
+            <option value="">Todos os Tipos</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="movHistFiltroConta">Conta Contábil (2026)</label>
+          <select id="movHistFiltroConta">
+            <option value="">Todas as Contas</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="movHistFiltroOrigem">UG de Origem</label>
+          <select id="movHistFiltroOrigem">
+            <option value="">Todas as UGs de Origem</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="movHistFiltroDestino">UG de Destino</label>
+          <select id="movHistFiltroDestino">
+            <option value="">Todas as UGs de Destino</option>
+          </select>
+        </div>
+
+        <div>
+          <label for="movHistFiltroBusca">Busca Geral</label>
+          <input type="text" id="movHistFiltroBusca" placeholder="Processo, Depto, TR, GM, Tombo, NL...">
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 15px; padding-top: 12px; border-top: 1px solid #eee;">
+        <button type="button" onclick="limparFiltrosMovHistorico()"
+                style="background: #6c757d; color: white; border: none; padding: 8px 18px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 13px;">
+          🧹 Limpar
+        </button>
+        <button type="button" onclick="gerarRelatorioMovHistorico(false)"
+                style="background: #1F4E78; color: white; border: none; padding: 8px 22px; border-radius: 4px; cursor: pointer; font-weight: bold; font-size: 13px;">
+          🔍 Gerar Relatório Histórico
+        </button>
+      </div>
+    </div>
+
+    <!-- 5 CARDS DE KPIs -->
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-5 g-3 mb-4">
+      <div class="col">
+        <div class="kpi-card-movh">
+          <div class="kpi-titulo-movh">Total de Movimentações</div>
+          <div class="kpi-valor-movh" id="kpiMovHistTotal">0</div>
+          <div class="kpi-sub-movh">100% consideradas concluídas</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-movh info">
+          <div class="kpi-titulo-movh">Processos Distintos</div>
+          <div class="kpi-valor-movh" id="kpiMovHistProcessos">0</div>
+          <div class="kpi-sub-movh">Processos únicos no filtro</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-movh verde">
+          <div class="kpi-titulo-movh">Bens Movimentados</div>
+          <div class="kpi-valor-movh" id="kpiMovHistQtdBens">0 un.</div>
+          <div class="kpi-sub-movh">Volume físico transferido</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-movh roxo">
+          <div class="kpi-titulo-movh">Valor Movimentado (2026)</div>
+          <div class="kpi-valor-movh" id="kpiMovHistValor">R$ 0,00</div>
+          <div class="kpi-sub-movh">Valores informados a partir de 2026</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-movh alerta">
+          <div class="kpi-titulo-movh">UGs de Destino</div>
+          <div class="kpi-valor-movh" id="kpiMovHistDestinos">0</div>
+          <div class="kpi-sub-movh">Unidades Gestoras atendidas</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RESUMO POR TIPO -->
+    <div class="card mb-4">
+      <div class="section-title" style="margin-top: 0;">Resumo por Tipo de Movimentação</div>
+      <div style="overflow-x: auto;">
+        <table style="margin-top: 0;">
+          <thead>
+            <tr>
+              <th>Tipo / Modalidade</th>
+              <th style="text-align: center;">Registros</th>
+              <th style="text-align: center;">Qtd. Bens</th>
+              <th style="text-align: right;">Valor (2026)</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyMovHistResumoTipo">
+            <tr><td colspan="4" style="text-align:center; color:#666;">Gere o relatório para visualizar.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- CONSOLIDAÇÃO POR UG (ORIGEM E DESTINO) -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-6">
+        <div class="card" style="height: 100%; margin-bottom: 0;">
+          <div class="section-title" style="margin-top: 0;">Consolidação por UG de Origem (Saídas / Recolhimentos)</div>
+          <div style="overflow-x: auto; max-height: 320px;">
+            <table style="margin-top: 0;">
+              <thead>
+                <tr>
+                  <th>UG de Origem</th>
+                  <th style="text-align: center;">Processos</th>
+                  <th style="text-align: center;">Registros</th>
+                  <th style="text-align: center;">Qtd. Bens</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMovHistResumoOrigem">
+                <tr><td colspan="4" style="text-align:center; color:#666;">Gere o relatório para visualizar.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-6">
+        <div class="card" style="height: 100%; margin-bottom: 0;">
+          <div class="section-title" style="margin-top: 0;">Consolidação por UG de Destino (Entradas / Recebimentos)</div>
+          <div style="overflow-x: auto; max-height: 320px;">
+            <table style="margin-top: 0;">
+              <thead>
+                <tr>
+                  <th>UG de Destino</th>
+                  <th style="text-align: center;">Processos</th>
+                  <th style="text-align: center;">Registros</th>
+                  <th style="text-align: center;">Qtd. Bens</th>
+                </tr>
+              </thead>
+              <tbody id="tbodyMovHistResumoDestino">
+                <tr><td colspan="4" style="text-align:center; color:#666;">Gere o relatório para visualizar.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TABELA ANALÍTICA -->
+    <div class="card" style="padding: 0; overflow: hidden;">
+      <div style="padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;">
+        <div>
+          <strong style="color: #1F4E78; font-size: 14px;">Detalhamento Analítico das Movimentações Históricas</strong>
+          <span id="contadorRegistrosMovHist" style="margin-left: 8px; font-size: 12px; color: #64748b;"></span>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <input type="text" id="filtroRapidoTabelaMovHist" oninput="filtrarTabelaRapidaMovHistorico()" placeholder="Filtrar na tabela..."
+                 style="padding: 5px 10px; font-size: 12.5px; border: 1px solid #cbd5e1; border-radius: 4px; width: 210px;">
+          <button type="button" onclick="exportarExcelMovHistorico()"
+                  style="background: #16a34a; color: white; border: none; padding: 6px 14px; border-radius: 4px; cursor: pointer; font-weight: 600; font-size: 12.5px;">
+            📥 Exportar CSV/Excel
+          </button>
+        </div>
+      </div>
+
+      <div style="overflow-x: auto; max-height: 560px;">
+        <table id="tabelaAnaliticaMovHistorico" style="margin-top: 0; font-size: 12px;">
+          <thead>
+            <tr>
+              <th>Origem</th>
+              <th>Doc / Seq / GM</th>
+              <th>Data</th>
+              <th>Tipo de Movimentação</th>
+              <th>Processo</th>
+              <th>UG Origem (Unidade)</th>
+              <th>UG Destino (Unidade)</th>
+              <th style="text-align: center;">Qtd</th>
+              <th>Conta</th>
+              <th style="text-align: right;">Valor</th>
+              <th>NLs / TR / GM</th>
+              <th>Conclusão</th>
+              <th>Status</th>
+              <th>Detalhes / Observações</th>
+            </tr>
+          </thead>
+          <tbody id="tbodyAnaliticoMovHistorico">
+            <tr>
+              <td colspan="14" style="text-align: center; color: #666; padding: 28px;">
+                Clique em <strong>Gerar Relatório Histórico</strong> para consultar as movimentações anteriores.
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>

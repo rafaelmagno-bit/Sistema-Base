@@ -1,0 +1,517 @@
+<script>
+  let dadosUltimoRelatorioMovimentacoes = null;
+  let filtrosOpcoesCarregadasMovimentacoes = false;
+
+  function inicializarRelatorioMovimentacoesGerencial() {
+    if (!document.getElementById("relMovDataInicio").value) {
+      aplicarAtalhoPeriodoMovimentacoes("mesAtual");
+    }
+
+    if (!filtrosOpcoesCarregadasMovimentacoes) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (!res || !res.sucesso) return;
+          filtrosOpcoesCarregadasMovimentacoes = true;
+
+          const preencherSelectUgs = (idSelect) => {
+            const sel = document.getElementById(idSelect);
+            sel.innerHTML = '<option value="">Todas as UGs</option>';
+            (res.ugs || []).forEach(u => {
+              const opt = document.createElement("option");
+              opt.value = u.codigo;
+              opt.textContent = u.label;
+              sel.appendChild(opt);
+            });
+          };
+          preencherSelectUgs("relMovUgOrigem");
+          preencherSelectUgs("relMovUgDestino");
+
+          const selConta = document.getElementById("relMovConta");
+          selConta.innerHTML = '<option value="">Todas as Contas</option>';
+          (res.contas || []).forEach(c => {
+            const opt = document.createElement("option");
+            opt.value = c.codigo;
+            opt.textContent = c.label;
+            selConta.appendChild(opt);
+          });
+
+          const selTipoMov = document.getElementById("relMovTipoMov");
+          selTipoMov.innerHTML = '<option value="">Todos os Tipos</option>';
+          (res.tiposMovimentacao || []).forEach(tm => {
+            const opt = document.createElement("option");
+            opt.value = tm.chave;
+            opt.textContent = tm.label;
+            selTipoMov.appendChild(opt);
+          });
+
+          const selTipoSiads = document.getElementById("relMovTipoSiads");
+          selTipoSiads.innerHTML = '<option value="">Todas as Naturezas</option>';
+          (res.tiposSiads || []).forEach(tp => {
+            const opt = document.createElement("option");
+            opt.value = tp;
+            opt.textContent = tp;
+            selTipoSiads.appendChild(opt);
+          });
+        })
+        .obterOpcoesFiltroRelatorioMovimentacoes();
+    }
+  }
+
+  function aplicarAtalhoPeriodoMovimentacoes(tipo) {
+    const hoje = new Date();
+    let inicio, fim;
+
+    const fmtIso = (dt) => {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, "0");
+      const d = String(dt.getDate()).padStart(2, "0");
+      return `${y}-${m}-${d}`;
+    };
+
+    if (tipo === "mesAtual") {
+      inicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
+      fim = hoje;
+    } else if (tipo === "mesAnterior") {
+      inicio = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
+      fim = new Date(hoje.getFullYear(), hoje.getMonth(), 0);
+    } else if (tipo === "trimestre") {
+      inicio = new Date(hoje.getFullYear(), hoje.getMonth(), hoje.getDate() - 90);
+      fim = hoje;
+    } else if (tipo === "anoAtual") {
+      inicio = new Date(hoje.getFullYear(), 0, 1);
+      fim = hoje;
+    }
+
+    document.getElementById("relMovDataInicio").value = fmtIso(inicio);
+    document.getElementById("relMovDataFim").value = fmtIso(fim);
+  }
+
+  function limparFiltrosRelatorioMovimentacoes() {
+    aplicarAtalhoPeriodoMovimentacoes("mesAtual");
+    document.getElementById("relMovTipoMov").value = "";
+    document.getElementById("relMovCargaDescarga").value = "";
+    document.getElementById("relMovTipoSiads").value = "";
+    document.getElementById("relMovUgOrigem").value = "";
+    document.getElementById("relMovUgDestino").value = "";
+    document.getElementById("relMovConta").value = "";
+    document.getElementById("relMovSituacaoNL").value = "TODAS";
+    document.getElementById("relMovBusca").value = "";
+    document.getElementById("filtroRapidoTabelaMovimentacoes").value = "";
+    document.getElementById("containerResultadosRelMovimentacoes").classList.add("hidden");
+    document.getElementById("btnExportarMovGerExcel").disabled = true;
+    document.getElementById("btnImprimirMovGerPdf").disabled = true;
+    dadosUltimoRelatorioMovimentacoes = null;
+  }
+
+  function formatarMoedaMovGer(valor) {
+    return (Number(valor) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function escaparHtmlMovGer(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function buscarRelatorioGerencialMovimentacoes() {
+    const dataInicio = document.getElementById("relMovDataInicio").value;
+    const dataFim = document.getElementById("relMovDataFim").value;
+
+    if (!dataInicio || !dataFim) {
+      alert("Selecione a Data Inicial e a Data Final para gerar o relatório.");
+      return;
+    }
+    if (dataInicio > dataFim) {
+      alert("A Data Inicial não pode ser maior que a Data Final.");
+      return;
+    }
+
+    const selTipoMov = document.getElementById("relMovTipoMov");
+    const filtros = {
+      dataInicio: dataInicio,
+      dataFim: dataFim,
+      tipoMov: selTipoMov.value,
+      tipoMovLabel: selTipoMov.value ? selTipoMov.options[selTipoMov.selectedIndex].text : "",
+      cargaDescarga: document.getElementById("relMovCargaDescarga").value,
+      tipoSiads: document.getElementById("relMovTipoSiads").value,
+      ugOrigem: document.getElementById("relMovUgOrigem").value,
+      ugDestino: document.getElementById("relMovUgDestino").value,
+      conta: document.getElementById("relMovConta").value,
+      situacaoNL: document.getElementById("relMovSituacaoNL").value,
+      busca: document.getElementById("relMovBusca").value
+    };
+
+    const btn = document.getElementById("btnGerarRelatorioMovimentacoes");
+    const textoOriginal = btn.innerHTML;
+    btn.disabled = true;
+    btn.innerHTML = "⏳ Processando...";
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        btn.disabled = false;
+        btn.innerHTML = textoOriginal;
+
+        if (!res || !res.sucesso) {
+          alert(res ? res.message : "Erro ao gerar relatório de movimentações.");
+          return;
+        }
+
+        dadosUltimoRelatorioMovimentacoes = res;
+        renderizarRelatorioGerencialMovimentacoes(res, filtros);
+      })
+      .withFailureHandler(function(err) {
+        btn.disabled = false;
+        btn.innerHTML = textoOriginal;
+        alert("Falha na comunicação com o servidor: " + err.message);
+      })
+      .gerarRelatorioGerencialMovimentacoes(filtros);
+  }
+
+  function renderizarRelatorioGerencialMovimentacoes(res, filtros) {
+    const container = document.getElementById("containerResultadosRelMovimentacoes");
+    container.classList.remove("hidden");
+
+    const fmtDataBr = (iso) => iso.split("-").reverse().join("/");
+    document.getElementById("lblPeriodoRelMovimentacoes").textContent = `${fmtDataBr(filtros.dataInicio)} a ${fmtDataBr(filtros.dataFim)}`;
+
+    const descFiltros = [];
+    if (filtros.tipoMovLabel) descFiltros.push(`Tipo: ${filtros.tipoMovLabel}`);
+    if (filtros.cargaDescarga === "SIM") descFiltros.push("Carga e Descarga: SIM");
+    if (filtros.cargaDescarga === "NAO") descFiltros.push("Carga e Descarga: NÃO");
+    if (filtros.tipoSiads) descFiltros.push(`Natureza: ${filtros.tipoSiads}`);
+    if (filtros.ugOrigem) descFiltros.push(`UG Origem: ${filtros.ugOrigem}`);
+    if (filtros.ugDestino) descFiltros.push(`UG Destino: ${filtros.ugDestino}`);
+    if (filtros.conta) descFiltros.push(`Conta: ${filtros.conta}`);
+    if (filtros.situacaoNL !== "TODAS") descFiltros.push(`Situação: ${filtros.situacaoNL}`);
+    if (filtros.busca) descFiltros.push(`Busca: "${filtros.busca}"`);
+    document.getElementById("lblFiltrosRelMovimentacoes").textContent = descFiltros.length ? descFiltros.join(" | ") : "Todas as movimentações registradas";
+
+    // 1. Preenche KPIs
+    const k = res.kpis;
+    const valorReferencia = Math.max(k.valorSaidaTotal, k.valorEntradaTotal);
+    const qtdProc = Number(k.qtdProcessos) || 0;
+    const qtdProcComCarga = Number(k.qtdProcessosComCarga) || 0;
+    const qtdProcSemCarga = Number(k.qtdProcessosSemCarga) || 0;
+
+    document.getElementById("kpiMovValorTotal").textContent = formatarMoedaMovGer(valorReferencia);
+    document.getElementById("kpiMovSubValores").textContent = `Saídas: ${formatarMoedaMovGer(k.valorSaidaTotal)} | Entradas: ${formatarMoedaMovGer(k.valorEntradaTotal)}`;
+    document.getElementById("kpiMovQtdProcessos").textContent = `${qtdProc.toLocaleString("pt-BR")} ${qtdProc === 1 ? "processo" : "processos"}`;
+    document.getElementById("kpiMovSubDocsProc").textContent = `${qtdProcComCarga.toLocaleString("pt-BR")} com carga | ${qtdProcSemCarga.toLocaleString("pt-BR")} sem carga`;
+    document.getElementById("kpiMovQtdBens").textContent = `${k.qtdBensTotal.toLocaleString("pt-BR")} ${k.qtdBensTotal === 1 ? "bem" : "bens"}`;
+    document.getElementById("kpiMovQtdDocs").textContent = `${k.qtdDocumentos} sequenciais gerados`;
+    document.getElementById("kpiMovTransfUg").textContent = `${k.qtdTransfUg} entre UGs`;
+    document.getElementById("kpiMovInternas").textContent = `${k.qtdInternas} movimentações internas`;
+    document.getElementById("kpiMovConformidade").textContent = `${k.percConformidadeNL.toFixed(1)}%`;
+    document.getElementById("kpiMovPendenciasNL").textContent = `${k.pendNlSaida} sem NL saída | ${k.pendNlEntrada} sem NL entrada`;
+
+    // 2. Resumo por Tipo de Movimentação (Com/Sem Carga e Descarga, Total Processos e Qtd. Bens)
+    const tbodyTiposMov = document.getElementById("tbodyResumoTiposMov");
+    if (!res.resumoTiposMov || !res.resumoTiposMov.length) {
+      tbodyTiposMov.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-3">Sem movimentações no período.</td></tr>';
+    } else {
+      tbodyTiposMov.innerHTML = res.resumoTiposMov.map(t => `
+        <tr>
+          <td class="fw-bold">${escaparHtmlMovGer(t.tipo)}</td>
+          <td class="text-center fw-bold text-primary">${(t.qtdProcessosComCarga || 0).toLocaleString("pt-BR")}</td>
+          <td class="text-center text-secondary">${(t.qtdProcessosSemCarga || 0).toLocaleString("pt-BR")}</td>
+          <td class="text-center fw-bold">${t.qtdProcessos.toLocaleString("pt-BR")}</td>
+          <td class="text-center fw-bold">${t.qtdBens.toLocaleString("pt-BR")}</td>
+          <td class="text-end text-muted">${t.percentualBens.toFixed(1)}%</td>
+        </tr>
+      `).join("") + `
+        <tr class="table-secondary fw-bold">
+          <td>TOTAL GERAL (ÚNICOS)</td>
+          <td class="text-center text-primary">${qtdProcComCarga.toLocaleString("pt-BR")}</td>
+          <td class="text-center text-secondary">${qtdProcSemCarga.toLocaleString("pt-BR")}</td>
+          <td class="text-center">${qtdProc.toLocaleString("pt-BR")}</td>
+          <td class="text-center">${k.qtdBensTotal.toLocaleString("pt-BR")}</td>
+          <td class="text-end">100,0%</td>
+        </tr>
+      `;
+    }
+
+    // 3. Resumo por Natureza SIADS
+    const tbodyTiposSiads = document.getElementById("tbodyResumoTiposSiads");
+    if (!res.resumoTiposSiads || !res.resumoTiposSiads.length) {
+      tbodyTiposSiads.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Sem dados no período.</td></tr>';
+    } else {
+      tbodyTiposSiads.innerHTML = res.resumoTiposSiads.map(t => `
+        <tr>
+          <td class="fw-bold">${escaparHtmlMovGer(t.tipoSiads)}</td>
+          <td class="text-center fw-bold text-primary">${t.qtdProcessos.toLocaleString("pt-BR")}</td>
+          <td class="text-center fw-bold">${t.qtdBens.toLocaleString("pt-BR")}</td>
+          <td class="text-end text-muted">${t.percentualBens.toFixed(1)}%</td>
+        </tr>
+      `).join("");
+    }
+
+    // 4. Resumo Contábil por Conta
+    const tbodyContas = document.getElementById("tbodyResumoContasMovimentacoes");
+    if (!res.resumoContas.length) {
+      tbodyContas.innerHTML = '<tr><td colspan="4" class="text-center text-muted py-3">Sem lançamentos contábeis (NL) no período filtrado.</td></tr>';
+    } else {
+      tbodyContas.innerHTML = res.resumoContas.map(c => `
+        <tr>
+          <td class="fw-bold">${escaparHtmlMovGer(c.conta)}</td>
+          <td class="text-end text-danger">${formatarMoedaMovGer(c.valorSaida)}</td>
+          <td class="text-end text-success">${formatarMoedaMovGer(c.valorEntrada)}</td>
+          <td class="text-end fw-bold">${formatarMoedaMovGer(c.saldoLiquido)}</td>
+        </tr>
+      `).join("") + `
+        <tr class="table-secondary fw-bold">
+          <td>TOTAL GERAL</td>
+          <td class="text-end text-danger">${formatarMoedaMovGer(k.valorSaidaTotal)}</td>
+          <td class="text-end text-success">${formatarMoedaMovGer(k.valorEntradaTotal)}</td>
+          <td class="text-end">${formatarMoedaMovGer(k.valorEntradaTotal - k.valorSaidaTotal)}</td>
+        </tr>
+      `;
+    }
+
+    // 5. Resumo de Fluxo por UG
+    const tbodyUgs = document.getElementById("tbodyResumoUgsMovimentacoes");
+    if (!res.resumoUgs.length) {
+      tbodyUgs.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">Sem fluxo entre UGs para o período.</td></tr>';
+    } else {
+      tbodyUgs.innerHTML = res.resumoUgs.map(u => `
+        <tr>
+          <td class="fw-bold">${escaparHtmlMovGer(u.ugLabel)}</td>
+          <td class="text-center">${u.bensEnviados.toLocaleString("pt-BR")}</td>
+          <td class="text-end text-danger">${formatarMoedaMovGer(u.valorEnviado)}</td>
+          <td class="text-center">${u.bensRecebidos.toLocaleString("pt-BR")}</td>
+          <td class="text-end text-success">${formatarMoedaMovGer(u.valorRecebido)}</td>
+        </tr>
+      `).join("");
+    }
+
+    // 6. Tabela Analítica
+    document.getElementById("filtroRapidoTabelaMovimentacoes").value = "";
+    renderizarLinhasAnaliticasMovimentacoes(res.itens);
+
+    const temItens = res.itens.length > 0;
+    document.getElementById("btnExportarMovGerExcel").disabled = !temItens;
+    document.getElementById("btnImprimirMovGerPdf").disabled = !temItens;
+  }
+
+  function renderizarLinhasAnaliticasMovimentacoes(lista) {
+    const tbody = document.getElementById("tbodyAnaliticoRelMovimentacoes");
+    document.getElementById("contadorLinhasRelMovimentacoes").textContent = lista.length;
+
+    if (!lista.length) {
+      tbody.innerHTML = '<tr><td colspan="11" class="text-center text-muted py-4">Nenhuma movimentação encontrada com os filtros informados.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = lista.map(item => {
+      let badgeStatus = "";
+      if (!item.isTransfUg) {
+        badgeStatus = '<span class="badge-mov-status badge-mov-info">Interna (S/ NL)</span>';
+      } else if (item.temNlSaida && item.temNlEntrada) {
+        badgeStatus = '<span class="badge-mov-status badge-mov-ok">NL Completa</span>';
+      } else {
+        const bS = item.temNlSaida
+          ? '<span class="badge-mov-status badge-mov-ok">Saída OK</span>'
+          : '<span class="badge-mov-status badge-mov-warn">Pend. NL Saída</span>';
+        const bE = item.temNlEntrada
+          ? '<span class="badge-mov-status badge-mov-ok">Entrada OK</span>'
+          : '<span class="badge-mov-status badge-mov-warn">Pend. NL Entrada</span>';
+        badgeStatus = `<div class="d-flex flex-column gap-1">${bS}${bE}</div>`;
+      }
+
+      const badgeCarga = item.comCargaDescarga
+        ? '<span class="badge-mov-status badge-mov-carga-sim mt-1">🚚 Com Carga e Descarga</span>'
+        : '<span class="badge-mov-status badge-mov-carga-nao mt-1">Sem Carga e Descarga</span>';
+
+      const infoContasSaida = item.contasSaida.length || item.nlsSaida.length
+        ? `<div class="text-danger"><strong>Saída:</strong> ${escaparHtmlMovGer(item.contasSaida.join(", ") || "-")} ${item.nlsSaida.length ? `(NL: ${escaparHtmlMovGer(item.nlsSaida.join(", "))})` : ""}</div>`
+        : "";
+      const infoContasEntrada = item.contasEntrada.length || item.nlsEntrada.length
+        ? `<div class="text-success"><strong>Entrada:</strong> ${escaparHtmlMovGer(item.contasEntrada.join(", ") || "-")} ${item.nlsEntrada.length ? `(NL: ${escaparHtmlMovGer(item.nlsEntrada.join(", "))})` : ""}</div>`
+        : "";
+      const blocoContabil = (infoContasSaida + infoContasEntrada) || '<span class="text-muted">-</span>';
+
+      const tooltipTombos = item.tombos.length
+        ? `Tombos: ${item.tombos.join(", ")}`
+        : "Sem tombos detalhados";
+
+      return `
+        <tr>
+          <td class="text-nowrap">${escaparHtmlMovGer(item.dataMov)}</td>
+          <td class="fw-bold text-nowrap">${escaparHtmlMovGer(item.sequencial)}</td>
+          <td class="text-nowrap">${escaparHtmlMovGer(item.processo || "-")}</td>
+          <td>
+            <div class="fw-bold" style="color: #1F4E78;">${escaparHtmlMovGer(item.tipoModalidade)}</div>
+            <div class="text-muted" style="font-size: 10.5px;">${escaparHtmlMovGer(item.tipoSiads)}</div>
+            <div>${badgeCarga}</div>
+          </td>
+          <td>
+            <div class="fw-bold">${escaparHtmlMovGer(item.ugOrigemLabel)}</div>
+            <div class="text-muted" style="font-size: 10.5px;">UORG: ${escaparHtmlMovGer(item.uorgOrigem || "-")}</div>
+          </td>
+          <td>
+            <div class="fw-bold">${escaparHtmlMovGer(item.ugDestinoLabel)}</div>
+            <div class="text-muted" style="font-size: 10.5px;">UORG: ${escaparHtmlMovGer(item.uorgDestino || "-")}</div>
+          </td>
+          <td class="text-center fw-bold" title="${escaparHtmlMovGer(tooltipTombos)}" style="cursor: help;">
+            ${item.qtdBens.toLocaleString("pt-BR")}
+          </td>
+          <td style="font-size: 11px;">${blocoContabil}</td>
+          <td class="text-end text-danger fw-bold text-nowrap">${formatarMoedaMovGer(item.valorSaida)}</td>
+          <td class="text-end text-success fw-bold text-nowrap">${formatarMoedaMovGer(item.valorEntrada)}</td>
+          <td class="text-center">${badgeStatus}</td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  function filtrarTabelaAnaliticaMovimentacoesLocal() {
+    if (!dadosUltimoRelatorioMovimentacoes) return;
+    const termo = document.getElementById("filtroRapidoTabelaMovimentacoes").value.trim().toLowerCase();
+    if (!termo) {
+      renderizarLinhasAnaliticasMovimentacoes(dadosUltimoRelatorioMovimentacoes.itens);
+      return;
+    }
+
+    const filtrados = dadosUltimoRelatorioMovimentacoes.itens.filter(i => {
+      const texto = [
+        i.dataMov,
+        i.sequencial,
+        i.processo,
+        i.tipoSiads,
+        i.tipoModalidade,
+        i.comCargaDescarga ? "com carga e descarga sim" : "sem carga e descarga nao",
+        i.ugOrigemLabel,
+        i.uorgOrigem,
+        i.ugDestinoLabel,
+        i.uorgDestino,
+        i.tombos.join(" "),
+        i.nlsSaida.join(" "),
+        i.contasSaida.join(" "),
+        i.nlsEntrada.join(" "),
+        i.contasEntrada.join(" ")
+      ].join(" ").toLowerCase();
+      return texto.includes(termo);
+    });
+
+    renderizarLinhasAnaliticasMovimentacoes(filtrados);
+  }
+
+  function exportarRelatorioMovimentacoesExcel() {
+    if (!dadosUltimoRelatorioMovimentacoes || !dadosUltimoRelatorioMovimentacoes.itens.length) return;
+
+    const periodo = document.getElementById("lblPeriodoRelMovimentacoes").textContent;
+    const k = dadosUltimoRelatorioMovimentacoes.kpis;
+    let htmlExcel = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
+      <head><meta charset="UTF-8"></head>
+      <body>
+        <h3>Relatório Gerencial de Movimentações - Período: ${periodo}</h3>
+
+        <h4>Resumo por Tipo de Movimentação e Carga/Descarga</h4>
+        <table border="1">
+          <thead>
+            <tr style="background:#1F4E78; color:#FFFFFF; font-weight:bold;">
+              <th>Tipo de Movimentação</th>
+              <th>Com Carga e Descarga</th>
+              <th>Sem Carga e Descarga</th>
+              <th>Total de Processos</th>
+              <th>Qtd. Bens</th>
+              <th>% Bens</th>
+            </tr>
+          </thead>
+          <tbody>
+    `;
+
+    (dadosUltimoRelatorioMovimentacoes.resumoTiposMov || []).forEach(t => {
+      htmlExcel += `
+        <tr>
+          <td>${escaparHtmlMovGer(t.tipo)}</td>
+          <td>${t.qtdProcessosComCarga || 0}</td>
+          <td>${t.qtdProcessosSemCarga || 0}</td>
+          <td>${t.qtdProcessos}</td>
+          <td>${t.qtdBens}</td>
+          <td>${t.percentualBens.toFixed(1).replace(".", ",")}%</td>
+        </tr>
+      `;
+    });
+
+    htmlExcel += `
+            <tr style="background:#E2E8F0; font-weight:bold;">
+              <td>TOTAL GERAL (ÚNICOS)</td>
+              <td>${k.qtdProcessosComCarga || 0}</td>
+              <td>${k.qtdProcessosSemCarga || 0}</td>
+              <td>${k.qtdProcessos || 0}</td>
+              <td>${k.qtdBensTotal || 0}</td>
+              <td>100,0%</td>
+            </tr>
+          </tbody>
+        </table>
+        <br>
+        <h4>Detalhamento Analítico</h4>
+        <table border="1">
+          <thead>
+            <tr style="background:#1F4E78; color:#FFFFFF; font-weight:bold;">
+              <th>Data Movimentação</th>
+              <th>Sequencial</th>
+              <th>Processo</th>
+              <th>Tipo de Movimentação</th>
+              <th>Carga e Descarga</th>
+              <th>Natureza SIADS</th>
+              <th>UG Origem</th>
+              <th>UORG Origem</th>
+              <th>UG Destino</th>
+              <th>UORG Destino</th>
+              <th>Qtd. Bens</th>
+              <th>Tombamentos</th>
+              <th>NL Saída</th>
+              <th>Conta Saída</th>
+              <th>Valor Saída</th>
+              <th>NL Entrada</th>
+              <th>Conta Entrada</th>
+              <th>Valor Entrada</th>
+              <th>Usuário Responsável</th>
+            </tr>
+          </thead>
+          <tbody>
+    `;
+
+    dadosUltimoRelatorioMovimentacoes.itens.forEach(i => {
+      htmlExcel += `
+        <tr>
+          <td>${escaparHtmlMovGer(i.dataMov)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.sequencial)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.processo)}</td>
+          <td>${escaparHtmlMovGer(i.tipoModalidade)}</td>
+          <td>${i.comCargaDescarga ? "SIM" : "NÃO"}</td>
+          <td>${escaparHtmlMovGer(i.tipoSiads)}</td>
+          <td>${escaparHtmlMovGer(i.ugOrigemLabel)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.uorgOrigem)}</td>
+          <td>${escaparHtmlMovGer(i.ugDestinoLabel)}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.uorgDestino)}</td>
+          <td>${i.qtdBens}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.tombos.join("; "))}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.nlsSaida.join(" | "))}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.contasSaida.join(" | "))}</td>
+          <td>${i.valorSaida.toFixed(2).replace(".", ",")}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.nlsEntrada.join(" | "))}</td>
+          <td style="mso-number-format:'\\@';">${escaparHtmlMovGer(i.contasEntrada.join(" | "))}</td>
+          <td>${i.valorEntrada.toFixed(2).replace(".", ",")}</td>
+          <td>${escaparHtmlMovGer(i.usuario)}</td>
+        </tr>
+      `;
+    });
+
+    htmlExcel += "</tbody></table></body></html>";
+
+    const blob = new Blob(["\ufeff" + htmlExcel], { type: "application/vnd.ms-excel;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Relatorio_Gerencial_Movimentacoes_${periodo.replace(/\//g, "-").replace(/\s+/g, "_")}.xls`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+</script>

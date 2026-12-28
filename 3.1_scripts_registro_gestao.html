@@ -110,11 +110,13 @@
       const podeAnular = !estaAnulado && (perfil === "ADMIN");
 
       // Botões em formato de ícone (32x32px) com cores semânticas
+      const estiloIconeConsultar = "width: 32px; height: 32px; border-radius: 6px; border: none; background: #17a2b8; color: #ffffff; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 2px rgba(0,0,0,0.1);";
+
       const estiloIconeAlterar = estaAnulado
-        ? "width: 32px; height: 32px; border-radius: 6px; border: 1px solid #dee2e6; background: #f8f9fa; color: #adb5bd; cursor: not-allowed; font-size: 14px; display: inline-flex; align-items: center; justify-content: center;"
+        ? "width: 32px; height: 32px; border-radius: 6px; border: 1px solid #dee2e6; background: #f8f9fa; color: #adb5bd; cursor: not-allowed; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-left: 6px;"
         : (podeAlterar
-            ? "width: 32px; height: 32px; border-radius: 6px; border: none; background: #ffc107; color: #212529; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 1px 2px rgba(0,0,0,0.1);"
-            : "width: 32px; height: 32px; border-radius: 6px; border: 1px solid #ced4da; background: #e9ecef; color: #6c757d; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center;");
+            ? "width: 32px; height: 32px; border-radius: 6px; border: none; background: #ffc107; color: #212529; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-left: 6px; box-shadow: 0 1px 2px rgba(0,0,0,0.1);"
+            : "width: 32px; height: 32px; border-radius: 6px; border: 1px solid #ced4da; background: #e9ecef; color: #6c757d; cursor: pointer; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-left: 6px;");
 
       const estiloIconeAnular = estaAnulado
         ? "width: 32px; height: 32px; border-radius: 6px; border: 1px solid #dee2e6; background: #f8f9fa; color: #adb5bd; cursor: not-allowed; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; margin-left: 6px;"
@@ -137,6 +139,11 @@
           <td style="text-align: center;">${item.qtdItens}</td>
           <td style="text-align: center;">${badgeStatus}</td>
           <td style="text-align: center; white-space: nowrap;">
+            <button type="button" style="${estiloIconeConsultar}"
+                    title="Consultar Entrada (Somente Leitura)"
+                    onclick="consultarEntrada('${item.sequencial}', this)">
+              👁️
+            </button>
             <button type="button" style="${estiloIconeAlterar}"
                     title="${estaAnulado ? 'Registro Anulado' : 'Alterar Entrada'}"
                     onclick="tentarAlterarEntrada(${index}, this)" ${estaAnulado ? 'disabled' : ''}>
@@ -151,6 +158,52 @@
         </tr>
       `;
     }).join("");
+  }
+
+  function consultarEntrada(sequencial, btnEl) {
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.innerHTML = "⏳";
+    }
+    ativarLoadingGestao(true);
+
+    // Guarda a aba atual para que "Voltar para Consulta" retorne exatamente para ela
+    const abaAtiva = Array.from(document.querySelectorAll("[id^='aba']")).find(
+      el => !el.classList.contains("hidden") && el.style.display !== "none"
+    );
+    window._abaOrigemConsulta = abaAtiva ? abaAtiva.id : "abaGestaoEntradas";
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        ativarLoadingGestao(false);
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = "👁️";
+        }
+
+        if (!res || !res.sucesso) {
+          alert("Não foi possível carregar os dados da entrada: " + (res ? res.message : "Erro desconhecido."));
+          return;
+        }
+
+        // Aproveita status/infoAnulacao do cache caso o back-end ainda não os envie em res.dados
+        const itemCache = cacheConsultaEntradas.find(x => String(x.sequencial) === String(sequencial)) || {};
+        const dadosCompletos = Object.assign({}, res.dados, {
+          status: (res.dados && res.dados.status) || itemCache.status || "ATIVO",
+          infoAnulacao: (res.dados && res.dados.infoAnulacao) || itemCache.infoAnulacao || ""
+        });
+
+        abrirCadastroParaEdicao(dadosCompletos, true);
+      })
+      .withFailureHandler(function(err) {
+        ativarLoadingGestao(false);
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.innerHTML = "👁️";
+        }
+        alert("Erro ao consultar entrada: " + err.message);
+      })
+      .obterEntradaCompletaParaEdicao(sequencial, true);
   }
 
   function tentarAlterarEntrada(index, btnEl) {
@@ -182,7 +235,7 @@
           alert(res.message);
           return;
         }
-        abrirCadastroParaEdicao(res.dados);
+        abrirCadastroParaEdicao(res.dados, false);
       })
       .withFailureHandler(function(err) {
         ativarLoadingGestao(false);
@@ -192,24 +245,29 @@
         }
         alert("Erro ao carregar dados para edição: " + err.message);
       })
-      .obterEntradaCompletaParaEdicao(item.sequencial);
+      .obterEntradaCompletaParaEdicao(item.sequencial, false);
   }
 
-  function abrirCadastroParaEdicao(dados) {
-    sequencialEmEdicao = dados.sequencial;
+  function abrirCadastroParaEdicao(dados, modoConsulta = false) {
+    // Garante que o formulário esteja destravado caso tenha sido aberto anteriormente em modo consulta
+    desativarModoConsultaCadastro();
+
+    sequencialEmEdicao = modoConsulta ? null : dados.sequencial;
 
     // 1. Navega para a tela de Cadastro
     mostrarAba('cadastro');
 
-    // 2. Ajusta título e botão principal
-    const tituloCadastro = document.querySelector("#abaCadastro .cadastro-header h2");
-    if (tituloCadastro) {
-      tituloCadastro.innerHTML = `✏️ Alterando Entrada — Sequencial: <span style="color:#d9534f;">${dados.sequencial}</span>`;
-    }
-    const btnSalvar = document.getElementById("btnSalvar");
-    if (btnSalvar) {
-      btnSalvar.innerHTML = "💾 SALVAR ALTERAÇÕES";
-      btnSalvar.style.background = "#e67e22";
+    // 2. Ajusta título e botão principal quando for edição
+    if (!modoConsulta) {
+      const tituloCadastro = document.querySelector("#abaCadastro .cadastro-header h2");
+      if (tituloCadastro) {
+        tituloCadastro.innerHTML = `✏️ Alterando Entrada — Sequencial: <span style="color:#d9534f;">${dados.sequencial}</span>`;
+      }
+      const btnSalvar = document.getElementById("btnSalvar");
+      if (btnSalvar) {
+        btnSalvar.innerHTML = "💾 SALVAR ALTERAÇÕES";
+        btnSalvar.style.background = "#e67e22";
+      }
     }
 
     // 3. Limpa os inputs de #abaCadastro de forma segura
@@ -331,6 +389,137 @@
         recalcularRateioFrete();
       }
     }
+
+    // 8. Se for apenas consulta, trava a tela em Modo Somente Leitura após tudo renderizado
+    if (modoConsulta) {
+      ativarModoConsultaCadastro(dados);
+    }
+  }
+
+  /**
+   * Coloca a tela #abaCadastro em Modo Somente Leitura para visualização do registro
+   */
+  function ativarModoConsultaCadastro(dados) {
+    const container = document.getElementById("abaCadastro");
+    if (!container) return;
+
+    container.dataset.modoConsulta = "true";
+
+    // 1. Atualiza o cabeçalho com o Sequencial e badge de status (ANULADO ou SOMENTE LEITURA)
+    const titulo = container.querySelector(".cadastro-header h2");
+    const subtitulo = container.querySelector(".cadastro-header small");
+    const estaAnulado = String(dados.status || "").toUpperCase().startsWith("ANULADO");
+
+    if (titulo) {
+      const badge = estaAnulado
+        ? `<span style="background:#dc3545; color:#fff; font-size:12px; padding:3px 8px; border-radius:4px; margin-left:10px; vertical-align:middle;">ANULADO</span>`
+        : `<span style="background:#17a2b8; color:#fff; font-size:12px; padding:3px 8px; border-radius:4px; margin-left:10px; vertical-align:middle;">SOMENTE LEITURA</span>`;
+      titulo.innerHTML = `👁️ Consulta de Entrada — Sequencial: <span style="color:#1F4E78;">${dados.sequencial}</span> ${badge}`;
+    }
+
+    if (subtitulo) {
+      subtitulo.innerHTML = estaAnulado
+        ? `<strong style="color:#dc3545;">Registro Anulado:</strong> ${dados.infoAnulacao || dados.status}`
+        : "Visualização completa do registro. Os campos estão bloqueados para edição.";
+    }
+
+    // 2. Desabilita todos os inputs, selects e textareas dentro de #abaCadastro
+    container.querySelectorAll("input, select, textarea").forEach((el) => {
+      if (el.dataset.origDisabled === undefined) {
+        el.dataset.origDisabled = el.disabled ? "1" : "0";
+      }
+      el.disabled = true;
+      el.style.backgroundColor = "#f8f9fa";
+      el.style.cursor = "default";
+    });
+
+    // 3. Oculta botões de ação que alteram dados (Limpar, Salvar, Atualizar Base, + NF, + Item, Remover)
+    container.querySelectorAll("button").forEach((btn) => {
+      if (btn.classList.contains("btn-voltar-consulta")) return;
+      if (btn.dataset.origDisplay === undefined) {
+        btn.dataset.origDisplay = btn.style.display || "";
+      }
+      btn.style.display = "none";
+    });
+
+    // 4. Adiciona botão "Voltar para Consulta" no cabeçalho e no rodapé
+    const header = container.querySelector(".cadastro-header");
+    if (header && !header.querySelector(".btn-voltar-consulta")) {
+      header.appendChild(criarBotaoVoltarConsulta());
+    }
+
+    const btnSalvar = document.getElementById("btnSalvar");
+    if (btnSalvar && btnSalvar.parentElement && !btnSalvar.parentElement.querySelector(".btn-voltar-consulta")) {
+      const btnVoltarRodape = criarBotaoVoltarConsulta();
+      btnVoltarRodape.style.padding = "12px 24px";
+      btnVoltarRodape.style.fontSize = "15px";
+      btnSalvar.parentElement.appendChild(btnVoltarRodape);
+    }
+  }
+
+  function criarBotaoVoltarConsulta() {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-voltar-consulta";
+    btn.innerHTML = "⬅️ Voltar para Consulta";
+    btn.style.cssText = "background:#6c757d; color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer; font-weight:bold;";
+    btn.onclick = function() {
+      sairModoConsultaCadastro();
+    };
+    return btn;
+  }
+
+  /**
+   * Restaura o #abaCadastro para o modo normal de Novo Cadastro e retorna à tela de Consulta
+   */
+  function sairModoConsultaCadastro() {
+  desativarModoConsultaCadastro();
+  try {
+    if (typeof limparFormulario === "function") {
+      limparFormulario();
+    }
+  } catch (err) {
+    console.error("Erro ao limpar formulário ao sair da consulta:", err);
+  }
+
+  const destinoId = window._abaOrigemConsulta || "abaGestaoEntradas";
+  document.querySelectorAll("[id^='aba']").forEach((el) => el.classList.add("hidden"));
+  const abaDestino = document.getElementById(destinoId);
+  if (abaDestino) {
+    abaDestino.classList.remove("hidden");
+    abaDestino.style.display = "";
+  }
+}
+  function desativarModoConsultaCadastro() {
+    const container = document.getElementById("abaCadastro");
+    if (!container || container.dataset.modoConsulta !== "true") return;
+
+    delete container.dataset.modoConsulta;
+
+    // 1. Reabilita os campos que não eram originalmente desabilitados
+    container.querySelectorAll("input, select, textarea").forEach((el) => {
+      if (el.dataset.origDisabled !== "1") {
+        el.disabled = false;
+        el.style.backgroundColor = "";
+        el.style.cursor = "";
+      }
+      delete el.dataset.origDisabled;
+    });
+
+    // 2. Restaura os botões originais e remove os botões temporários de "Voltar"
+    container.querySelectorAll(".btn-voltar-consulta").forEach((btn) => btn.remove());
+    container.querySelectorAll("button").forEach((btn) => {
+      if (btn.dataset.origDisplay !== undefined) {
+        btn.style.display = btn.dataset.origDisplay;
+        delete btn.dataset.origDisplay;
+      }
+    });
+
+    // 3. Restaura título e subtítulo originais
+    const titulo = container.querySelector(".cadastro-header h2");
+    const subtitulo = container.querySelector(".cadastro-header small");
+    if (titulo) titulo.innerHTML = "Novo Cadastro de Entrada";
+    if (subtitulo) subtitulo.innerHTML = 'Campos marcados com <span class="obrigatorio">*</span> são obrigatórios.';
   }
 
   function tentarAnularEntrada(sequencial, btnEl) {

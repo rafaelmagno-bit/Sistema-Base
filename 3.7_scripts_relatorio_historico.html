@@ -1,0 +1,275 @@
+<script>
+  let _historicoOpcoesCarregadas = false;
+  let _dadosAnaliticosHistoricoAtual = [];
+
+  function inicializarRelatorioHistorico() {
+    if (!_historicoOpcoesCarregadas) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.sucesso) {
+            preencherSelectHist("histFiltroConta", res.contas, "Todas as Contas");
+            preencherSelectHist("histFiltroUg", res.ugs, "Todas as UGs");
+            preencherSelectHist("histFiltroTipo", res.tipos, "Todos os Tipos");
+            _historicoOpcoesCarregadas = true;
+          }
+        })
+        .obterOpcoesFiltroRelatorioHistorico();
+    }
+    if (_dadosAnaliticosHistoricoAtual.length === 0) {
+      gerarRelatorioHistorico(false);
+    }
+  }
+
+  function preencherSelectHist(idSelect, lista, labelPadrao) {
+  const sel = document.getElementById(idSelect);
+  if (!sel) return;
+  sel.innerHTML = `<option value="">${labelPadrao}</option>`;
+  (lista || []).forEach(item => {
+    const opt = document.createElement("option");
+    if (typeof item === "object" && item !== null) {
+      opt.value = item.codigo;
+      opt.textContent = item.label;
+    } else {
+      opt.value = item;
+      opt.textContent = item;
+    }
+    sel.appendChild(opt);
+  });
+}
+
+  function aplicarAtalhoAnoHistorico(ano) {
+    const ini = document.getElementById("histFiltroDataInicio");
+    const fim = document.getElementById("histFiltroDataFim");
+    const fonte = document.getElementById("histFiltroFonte");
+
+    if (ano === "2024") {
+      ini.value = "2024-01-01";
+      fim.value = "2024-12-31";
+      fonte.value = "HIST_24_25";
+    } else if (ano === "2025") {
+      ini.value = "2025-01-01";
+      fim.value = "2025-12-31";
+      fonte.value = "HIST_24_25";
+    } else if (ano === "2026") {
+      ini.value = "2026-01-01";
+      fim.value = "2026-12-31";
+      fonte.value = "HIST_2026_INI";
+    } else {
+      ini.value = "";
+      fim.value = "";
+      fonte.value = "";
+    }
+    gerarRelatorioHistorico(false);
+  }
+
+  function limparFiltrosHistorico() {
+    document.getElementById("histFiltroFonte").value = "";
+    document.getElementById("histFiltroDataInicio").value = "";
+    document.getElementById("histFiltroDataFim").value = "";
+    document.getElementById("histFiltroConta").value = "";
+    document.getElementById("histFiltroUg").value = "";
+    document.getElementById("histFiltroTipo").value = "";
+    document.getElementById("histFiltroSituacao").value = "";
+    document.getElementById("histFiltroBusca").value = "";
+    document.getElementById("filtroRapidoTabelaHist").value = "";
+    gerarRelatorioHistorico(false);
+  }
+
+  function gerarRelatorioHistorico(forcarAtualizacao) {
+    const tbody = document.getElementById("tbodyAnaliticoHistorico");
+    tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:26px; color:#1F4E78;">⏳ Carregando dados dos controles anteriores...</td></tr>`;
+
+    const filtros = {
+      forcarAtualizacao: !!forcarAtualizacao,
+      fonte: document.getElementById("histFiltroFonte").value,
+      dataInicio: document.getElementById("histFiltroDataInicio").value,
+      dataFim: document.getElementById("histFiltroDataFim").value,
+      conta: document.getElementById("histFiltroConta").value,
+      ug: document.getElementById("histFiltroUg").value,
+      tipoEntrada: document.getElementById("histFiltroTipo").value,
+      situacao: document.getElementById("histFiltroSituacao").value,
+      busca: document.getElementById("histFiltroBusca").value
+    };
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (!res || !res.sucesso) {
+          tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; color:#dc2626; padding:20px;">❌ ${res ? res.message : "Erro inesperado."}</td></tr>`;
+          return;
+        }
+        renderizarRelatorioHistorico(res);
+      })
+      .withFailureHandler(function(err) {
+        tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; color:#dc2626; padding:20px;">❌ Falha na comunicação: ${err.message}</td></tr>`;
+      })
+      .gerarRelatorioEntradasHistorico(filtros);
+  }
+
+  function formatarMoedaHist(v) {
+    return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function renderizarRelatorioHistorico(res) {
+    const k = res.kpis;
+    document.getElementById("kpiHistValorTotal").textContent = formatarMoedaHist(k.valorTotal);
+    document.getElementById("kpiHistSubTermos").textContent = `${k.qtdTermos.toLocaleString("pt-BR")} termos livro distintos`;
+    document.getElementById("kpiHistQtdProcessos").textContent = k.qtdProcessos.toLocaleString("pt-BR");
+    document.getElementById("kpiHistQtdLinhas").textContent = `${k.qtdLinhas.toLocaleString("pt-BR")} lançamentos`;
+    document.getElementById("kpiHistQtdBens").textContent = `${k.qtdBens.toLocaleString("pt-BR")} un.`;
+    document.getElementById("kpiHistTicketMedio").textContent = formatarMoedaHist(k.ticketMedio);
+    document.getElementById("kpiHistPercTombado").textContent = `${k.percTombado.toFixed(1)}%`;
+    document.getElementById("kpiHistDetalheTombo").textContent = `${k.qtdTombados} tombados | ${k.qtdPendentesTombo} sem tombo`;
+
+    // Resumo por Conta
+    const tbConta = document.getElementById("tbodyHistResumoConta");
+    if (!res.resumoContas || res.resumoContas.length === 0) {
+      tbConta.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#666;">Sem dados no filtro.</td></tr>`;
+    } else {
+      tbConta.innerHTML = res.resumoContas.map(c => `
+  <tr>
+    <td>
+      <strong>${c.contaFormatada || c.conta}</strong>
+      ${c.descricao ? `<div style="font-size:11px; color:#475569;">${c.descricao}</div>` : ""}
+    </td>
+    <td style="text-align:center;">${c.qtdLinhas.toLocaleString("pt-BR")}</td>
+    <td style="text-align:center;">${c.qtdBens.toLocaleString("pt-BR")}</td>
+    <td style="text-align:right; font-weight:600;">${formatarMoedaHist(c.valor)}</td>
+  </tr>
+`).join("");
+    }
+
+    // Resumo por Tipo
+    const tbTipo = document.getElementById("tbodyHistResumoTipo");
+    if (!res.resumoTipos || res.resumoTipos.length === 0) {
+      tbTipo.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#666;">Sem dados no filtro.</td></tr>`;
+    } else {
+      tbTipo.innerHTML = res.resumoTipos.map(t => `
+        <tr>
+          <td>${t.tipo}</td>
+          <td style="text-align:center;">${t.qtdLinhas.toLocaleString("pt-BR")}</td>
+          <td style="text-align:center;">${t.qtdBens.toLocaleString("pt-BR")}</td>
+          <td style="text-align:right; font-weight:600;">${formatarMoedaHist(t.valor)}</td>
+        </tr>
+      `).join("");
+    }
+
+    _dadosAnaliticosHistoricoAtual = res.registros || [];
+    renderizarTabelaAnaliticaHistorico(_dadosAnaliticosHistoricoAtual);
+  }
+
+  function renderizarTabelaAnaliticaHistorico(lista) {
+    const tbody = document.getElementById("tbodyAnaliticoHistorico");
+    const contador = document.getElementById("contadorRegistrosHist");
+    contador.textContent = `(${lista.length.toLocaleString("pt-BR")} registro(s) exibido(s))`;
+
+    if (lista.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="15" style="text-align:center; padding:24px; color:#666;">Nenhum registro encontrado para os filtros informados.</td></tr>`;
+      return;
+    }
+
+    // Limita renderização DOM inicial a 1000 linhas para fluidez, mantendo exportação integral
+    const limite = Math.min(lista.length, 1000);
+    let html = "";
+
+    for (let i = 0; i < limite; i++) {
+      const r = lista[i];
+      const badgeClass = r.origem === "HIST_2026_INI" ? "badge-2026" : "badge-2425";
+      const ugUnidade = r.uorg ? `${r.ug} / ${r.uorg}` : (r.ug || "-");
+      const tomboHtml = r.estaTombado
+        ? `<span style="color:#15803d; font-weight:600;">${r.tombamento}</span>`
+        : `<span style="color:#b45309; font-size:11px;">Pendente</span>`;
+
+      const extras = [];
+      if (r.empenho) extras.push(`Emp: ${r.empenho}`);
+      if (r.nl) extras.push(`NL: ${r.nl}`);
+      if (r.termoSipac) extras.push(`SIPAC: ${r.termoSipac}`);
+
+      html += `
+        <tr>
+          <td><span class="badge-hist-fonte ${badgeClass}">${r.origemLabel}</span></td>
+          <td><strong>${r.termoLivro || "-"}</strong></td>
+          <td>${r.dataRegistro || "-"}</td>
+          <td>${r.tipoEntrada}</td>
+          <td>${r.processo || "-"}</td>
+          <td>${ugUnidade}</td>
+          <td>${r.documentoNF}</td>
+          <td>${r.fornecedor || "-"}</td>
+          <td title="${r.contaRotulo || ''}">
+  <strong>${r.contaFormatada || r.conta || "-"}</strong>
+  ${r.contaDescricao ? `<div style="font-size:10.5px; color:#64748b; line-height:1.2;">${r.contaDescricao}</div>` : ""}
+</td>
+          <td style="max-width:260px;">${r.descricao || "-"}</td>
+          <td style="text-align:center;">${r.qtd}</td>
+          <td style="text-align:right; font-weight:600;">${formatarMoedaHist(r.valorTotal)}</td>
+          <td>${tomboHtml}</td>
+          <td style="font-size:11px;">${extras.join(" | ") || "-"}</td>
+          <td>${r.beneficiario || "-"}</td>
+        </tr>
+      `;
+    }
+
+    if (lista.length > 1000) {
+      html += `<tr><td colspan="15" style="text-align:center; background:#fefce8; color:#854d0e; padding:10px;">
+        Exibindo os primeiros 1.000 registros de ${lista.length.toLocaleString("pt-BR")}. Utilize os filtros ou clique em <strong>Exportar CSV/Excel</strong> para baixar todos.
+      </td></tr>`;
+    }
+
+    tbody.innerHTML = html;
+  }
+
+  function filtrarTabelaRapidaHistorico() {
+    const termo = (document.getElementById("filtroRapidoTabelaHist").value || "").trim().toUpperCase();
+    if (!termo) {
+      renderizarTabelaAnaliticaHistorico(_dadosAnaliticosHistoricoAtual);
+      return;
+    }
+    const filtrada = _dadosAnaliticosHistoricoAtual.filter(r => {
+      const txt = `${r.origemLabel} ${r.termoLivro} ${r.dataRegistro} ${r.tipoEntrada} ${r.processo} ${r.ug} ${r.uorg} ${r.documentoNF} ${r.fornecedor} ${r.conta} ${r.descricao} ${r.tombamento} ${r.empenho} ${r.nl} ${r.termoSipac} ${r.beneficiario}`.toUpperCase();
+      return txt.includes(termo);
+    });
+    renderizarTabelaAnaliticaHistorico(filtrada);
+  }
+
+  function exportarExcelHistorico() {
+    if (!_dadosAnaliticosHistoricoAtual || _dadosAnaliticosHistoricoAtual.length === 0) {
+      alert("Não há dados carregados para exportar.");
+      return;
+    }
+
+    const cabecalho = [
+      "Origem", "Termo Livro", "Data", "Tipo de Entrada", "Processo",
+      "UG Destino", "Unidade Destino", "Nota Fiscal", "Fornecedor/Doador",
+      "Qtd", "Descrição do Bem", "Grupo/Conta", "Valor Total",
+      "Nº Tombamento", "Empenho", "UG Empenho", "NL", "Termo SIPAC",
+      "Edital/Doador", "Beneficiário", "CPF", "SIAPE", "TTP", "Observações"
+    ];
+
+    const linhas = [cabecalho.join(";")];
+    _dadosAnaliticosHistoricoAtual.forEach(r => {
+      const cols = [
+        r.origemLabel, r.termoLivro, r.dataRegistro, r.tipoEntrada, r.processo,
+        r.ug, r.uorg, r.documentoNF, r.fornecedor,
+        String(r.qtd).replace(".", ","),
+        (r.descricao || "").replace(/[\r\n;]+/g, " "),
+        r.conta,
+        r.valorTotal.toFixed(2).replace(".", ","),
+        r.tombamento, r.empenho, r.ugEmpenho, r.nl, r.termoSipac,
+        (r.edital || "").replace(/[\r\n;]+/g, " "),
+        r.beneficiario, r.cpf, r.siape, r.ttp,
+        (r.observacoes || "").replace(/[\r\n;]+/g, " ")
+      ].map(v => `"${String(v || "").replace(/"/g, '""')}"`);
+      linhas.push(cols.join(";"));
+    });
+
+    const csvContent = "\uFEFF" + linhas.join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Relatorio_Entradas_Historico_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+</script>

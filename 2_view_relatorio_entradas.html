@@ -1,0 +1,285 @@
+<div id="abaRelatorioEntradasGerencial" class="container-fluid mt-4 hidden">
+  <style>
+    .kpi-card-ent {
+      border-radius: 8px;
+      padding: 16px;
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #1F4E78;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.04);
+      height: 100%;
+    }
+    .kpi-card-ent.verde { border-left-color: #198754; }
+    .kpi-card-ent.roxo { border-left-color: #6f42c1; }
+    .kpi-card-ent.alerta { border-left-color: #fd7e14; }
+    .kpi-titulo-ent {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: #64748b;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .kpi-valor-ent {
+      font-size: 20px;
+      font-weight: 800;
+      color: #1e293b;
+      line-height: 1.2;
+    }
+    .kpi-sub-ent {
+      font-size: 11.5px;
+      color: #64748b;
+      margin-top: 4px;
+    }
+    .badge-pend {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-warn { background: #fef3c7; color: #92400e; }
+    .badge-anulado { background: #fee2e2; color: #991b1b; }
+
+    @media print {
+      body * { visibility: hidden; }
+      #abaRelatorioEntradasGerencial, #abaRelatorioEntradasGerencial * { visibility: visible; }
+      #abaRelatorioEntradasGerencial { position: absolute; left: 0; top: 0; width: 100%; margin: 0 !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      .card { border: 1px solid #ccc !important; box-shadow: none !important; }
+      table { font-size: 10px !important; }
+    }
+
+    .kpi-card-ent.info { border-left-color: #0284c7; }
+  </style>
+
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+    <div>
+      <h4 class="mb-1" style="color: #1F4E78; font-weight: 700;">📥 Relatório Gerencial de Entradas por Período</h4>
+      <p class="text-muted mb-0" style="font-size: 13px;">
+        Consulta analítica e sintética das entradas registradas por intervalo de datas, conta contábil, UG e situação patrimonial.
+      </p>
+    </div>
+
+    <div class="d-flex gap-2 mt-2 mt-md-0 no-print">
+      <button type="button" id="btnExportarEntradasExcel" class="btn btn-success btn-sm fw-bold" onclick="exportarRelatorioEntradasExcel()" disabled>
+        📊 Exportar Excel
+      </button>
+      <button type="button" id="btnImprimirEntradasPdf" class="btn btn-outline-secondary btn-sm fw-bold" onclick="window.print()" disabled>
+        🖨️ Imprimir / PDF
+      </button>
+    </div>
+  </div>
+
+  <!-- CARD DE FILTROS -->
+  <div class="card shadow-sm mb-4 no-print" style="border-top: 3px solid #1F4E78;">
+    <div class="card-body">
+      <div class="d-flex flex-wrap justify-content-between align-items-center mb-3">
+        <span class="fw-bold text-uppercase" style="font-size: 12px; color: #1F4E78;">Filtros de Pesquisa</span>
+        <div class="btn-group btn-group-sm" role="group" aria-label="Atalhos de período">
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoEntradas('mesAtual')">Mês Atual</button>
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoEntradas('mesAnterior')">Mês Anterior</button>
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoEntradas('trimestre')">Últimos 90 dias</button>
+          <button type="button" class="btn btn-outline-primary" onclick="aplicarAtalhoPeriodoEntradas('anoAtual')">Ano Atual</button>
+        </div>
+      </div>
+
+      <div class="row g-3 align-items-end">
+        <div class="col-md-2 col-sm-6">
+          <label for="relEntDataInicio" class="form-label fw-bold" style="font-size: 12px;">Data Registro (De) *</label>
+          <input type="date" id="relEntDataInicio" class="form-control form-control-sm">
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relEntDataFim" class="form-label fw-bold" style="font-size: 12px;">Data Registro (Até) *</label>
+          <input type="date" id="relEntDataFim" class="form-control form-control-sm">
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relEntConta" class="form-label fw-bold" style="font-size: 12px;">Conta Contábil</label>
+          <select id="relEntConta" class="form-select form-select-sm">
+            <option value="">Todas as Contas</option>
+          </select>
+        </div>
+
+        <div class="col-md-2 col-sm-6">
+          <label for="relEntUg" class="form-label fw-bold" style="font-size: 12px;">Unidade Gestora (UG)</label>
+          <select id="relEntUg" class="form-select form-select-sm">
+            <option value="">Todas as UGs</option>
+          </select>
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relEntTipo" class="form-label fw-bold" style="font-size: 12px;">Tipo de Entrada</label>
+          <select id="relEntTipo" class="form-select form-select-sm">
+            <option value="">Todos os Tipos</option>
+          </select>
+        </div>
+
+        <div class="col-md-3 col-sm-6">
+          <label for="relEntSituacao" class="form-label fw-bold" style="font-size: 12px;">Situação Patrimonial / Contábil</label>
+          <select id="relEntSituacao" class="form-select form-select-sm">
+            <option value="ATIVOS">Todas as Entradas Ativas</option>
+            <option value="PEND_TOMBO">Pendentes de Tombamento</option>
+            <option value="PEND_NL">Pendentes de NL</option>
+            <option value="REGULARIZADOS">100% Regularizadas (Tombo + NL)</option>
+            <option value="TODOS_COM_ANULADOS">Auditoria (Incluir Anuladas)</option>
+          </select>
+        </div>
+
+        <div class="col-md-5 col-sm-6">
+          <label for="relEntBusca" class="form-label fw-bold" style="font-size: 12px;">Palavra-chave (Processo, Empenho, NF, Fornecedor, Sequencial)</label>
+          <input type="text" id="relEntBusca" class="form-control form-control-sm" placeholder="Digite para refinar a consulta...">
+        </div>
+
+        <div class="col-md-4 d-flex justify-content-end gap-2">
+          <button type="button" class="btn btn-secondary btn-sm fw-bold px-3" onclick="limparFiltrosRelatorioEntradas()">
+            🧹 Limpar
+          </button>
+          <button type="button" id="btnGerarRelatorioEntradas" class="btn btn-primary btn-sm fw-bold px-4" style="background: #1F4E78;" onclick="buscarRelatorioGerencialEntradas()">
+            🔍 Gerar Relatório
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ÁREA DE RESULTADOS -->
+  <div id="containerResultadosRelEntradas" class="hidden">
+    <!-- Cabeçalho visível na impressão -->
+    <div class="mb-3 p-2 bg-light border rounded" style="font-size: 12px;">
+      <strong>Período Apurado:</strong> <span id="lblPeriodoRelEntradas">-</span> &nbsp;|&nbsp;
+      <strong>Filtros Ativos:</strong> <span id="lblFiltrosRelEntradas">Nenhum filtro adicional</span>
+    </div>
+
+    <!-- 5 CARDS DE KPIs -->
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-5 g-3 mb-4">
+      <div class="col">
+        <div class="kpi-card-ent">
+          <div class="kpi-titulo-ent">Valor Total das Entradas</div>
+          <div class="kpi-valor-ent" id="kpiEntValorTotal">R$ 0,00</div>
+          <div class="kpi-sub-ent" id="kpiEntSubProcessos">0 sequenciais distintos</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-ent info">
+          <div class="kpi-titulo-ent">Quantidade de Processos</div>
+          <div class="kpi-valor-ent" id="kpiEntQtdProcessos">0 processos</div>
+          <div class="kpi-sub-ent" id="kpiEntSubSequenciais">0 sequenciais vinculados</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-ent verde">
+          <div class="kpi-titulo-ent">Volume Físico Incorporado</div>
+          <div class="kpi-valor-ent" id="kpiEntQtdItens">0 un.</div>
+          <div class="kpi-sub-ent" id="kpiEntQtdLinhas">0 lançamentos de itens</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-ent roxo">
+          <div class="kpi-titulo-ent">Ticket Médio por Unidade</div>
+          <div class="kpi-valor-ent" id="kpiEntTicketMedio">R$ 0,00</div>
+          <div class="kpi-sub-ent">Média ponderada no período</div>
+        </div>
+      </div>
+
+      <div class="col">
+        <div class="kpi-card-ent alerta">
+          <div class="kpi-titulo-ent">Índice de Regularização</div>
+          <div class="kpi-valor-ent" id="kpiEntRegularizado">0%</div>
+          <div class="kpi-sub-ent" id="kpiEntPendencias">0 sem tombo | 0 sem NL</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RESUMO SINTÉTICO (CONTA CONTÁBIL E TIPO DE ENTRADA) -->
+    <div class="row g-3 mb-4">
+      <div class="col-lg-7">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-bold" style="color: #1F4E78; font-size: 13px;">
+            📑 Resumo Consolidado por Conta Contábil
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped table-hover mb-0" style="font-size: 12px;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Conta Contábil</th>
+                    <th class="text-center">Lançamentos</th>
+                    <th class="text-center">Qtd. Bens</th>
+                    <th class="text-end">Valor Total</th>
+                    <th class="text-end">% Part.</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResumoContasEntradas"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-lg-5">
+        <div class="card shadow-sm h-100">
+          <div class="card-header bg-white fw-bold" style="color: #1F4E78; font-size: 13px;">
+            🏷️ Distribuição por Tipo de Entrada
+          </div>
+          <div class="card-body p-0">
+            <div class="table-responsive">
+              <table class="table table-sm table-striped table-hover mb-0" style="font-size: 12px;">
+                <thead class="table-light">
+                  <tr>
+                    <th>Tipo de Entrada</th>
+                    <th class="text-center">Qtd. Bens</th>
+                    <th class="text-end">Valor Total</th>
+                    <th class="text-end">% Part.</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyResumoTiposEntradas"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- TABELA ANALÍTICA DETALHADA -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <span class="fw-bold" style="color: #1F4E78; font-size: 13px;">
+          📋 Relação Analítica de Entradas (<span id="contadorLinhasRelEntradas">0</span> registros)
+        </span>
+        <input type="text" id="filtroRapidoTabelaEntradas" class="form-control form-control-sm no-print"
+               style="max-width: 280px;" placeholder="Filtrar rapidamente na tabela..."
+               oninput="filtrarTabelaAnaliticaEntradasLocal()">
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive" style="max-height: 560px;">
+          <table id="tabelaAnaliticaRelEntradas" class="table table-bordered table-striped table-hover mb-0 align-middle" style="font-size: 11.5px;">
+            <thead class="table-dark sticky-top">
+              <tr>
+                <th>Data</th>
+                <th>Sequencial</th>
+                <th>Processo</th>
+                <th>Tipo</th>
+                <th>UG</th>
+                <th>Conta</th>
+                <th>Fornecedor / Origem</th>
+                <th>Emp. / NF</th>
+                <th style="min-width: 220px;">Descrição do Bem / Material</th>
+                <th class="text-center">Qtd</th>
+                <th class="text-end">Vlr. Unit.</th>
+                <th class="text-end">Vlr. Total</th>
+                <th class="text-center">Tombo / NL</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyAnaliticoRelEntradas"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>

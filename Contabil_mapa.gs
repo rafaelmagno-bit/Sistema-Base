@@ -65,29 +65,40 @@ function gerarDadosMapaRMB(filtros) {
     const abaEntrada = ss.getSheetByName("ENTRADA");
     if (abaEntrada) {
       const dadosEntrada = abaEntrada.getDataRange().getValues();
-      for (let i = 1; i < dadosEntrada.length; i++) {
+      const idxStatus = (typeof COL !== "undefined" && COL.STATUS !== undefined) ? COL.STATUS : 32;
+
+      // Inicia em i = 2 para pular as duas linhas de cabeçalho da aba ENTRADA
+      for (let i = 2; i < dadosEntrada.length; i++) {
         const linha = dadosEntrada[i];
-        
+
+        // Coluna AG (Índice 32) - Ignora registros anulados
+        const statusRegistro = String(linha[idxStatus] || "").trim().toUpperCase();
+        if (statusRegistro.startsWith("ANULADO")) {
+          continue;
+        }
+
         // Coluna B (Índice 1) - Data do Registro
         let celulaData = linha[1];
         let dataMov = (celulaData instanceof Date) ? celulaData : new Date(celulaData);
+
         if (!dataMov || isNaN(dataMov.getTime()) || dataMov.getFullYear() !== anoFiltro || (dataMov.getMonth() + 1) !== mesFiltro) {
           continue;
         }
 
         // Coluna D (Índice 3) - Tipo de Entrada
         const tipoEntrada = String(linha[3] || "").trim().toUpperCase();
+
         // Coluna AA (Índice 26) - Conta Contábil vinculada
         const contaSub = String(linha[26] || "").trim();
+
         // Coluna AD (Índice 29) - Valor total do registro
         let valorTexto = String(linha[29] || "0").replace(/[R$\s]/g, '').trim();
         let valorCalculado = 0;
-        
+
         if (valorTexto.includes(",") && valorTexto.includes(".")) {
           valorCalculado = parseFloat(valorTexto.replace(/\./g, "").replace(",", ".")) || 0;
         } else if (valorTexto.includes(",")) {
-          // 🌟 CORRIGIDO: De valorCalculated para valorCalculado
-          valorCalculado = parseFloat(valorTexto.replace(",", ".")) || 0; 
+          valorCalculado = parseFloat(valorTexto.replace(",", ".")) || 0;
         } else {
           valorCalculado = parseFloat(valorTexto) || 0;
         }

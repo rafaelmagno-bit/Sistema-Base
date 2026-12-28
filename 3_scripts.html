@@ -1122,17 +1122,22 @@ function aplicarPermissoes() {
 
 function limparFormulario() {
 
-  // 🔹 limpa inputs simples (text, date, hidden, etc.)
+  // 🔹 Sai do modo somente leitura (consulta) antes de limpar os campos
+  if (typeof desativarModoConsultaCadastro === "function") {
+    desativarModoConsultaCadastro();
+  }
+
+  // 🔹 Limpa inputs simples (text, date, hidden, etc.)
   document.querySelectorAll("#abaCadastro input, #abaCadastro textarea").forEach(el => {
     if (el.type !== "button") el.value = "";
   });
 
-  // 🔹 limpa selects
+  // 🔹 Limpa selects
   document.querySelectorAll("#abaCadastro select").forEach(el => {
     el.selectedIndex = 0;
   });
 
-  // 🔥 AJUSTE ESPECÍFICO: Reseta e bloqueia os campos inteligentes de UG e UORG
+  // 🔹 Reseta os campos inteligentes de UG e UORG
   const buscaUorg = document.getElementById("buscaUorg");
   if (buscaUorg) {
     buscaUorg.disabled = false;
@@ -1155,42 +1160,52 @@ function limparFormulario() {
   // Limpa possíveis resíduos visuais das caixinhas de sugestão flutuantes
   const resUg = document.getElementById("resultadoBuscaUg");
   if (resUg) resUg.innerHTML = "";
-  
+
   const resUorg = document.getElementById("resultadoBuscaUorg");
   if (resUorg) resUorg.innerHTML = "";
 
-  // 🔹 limpa itens
+  // 🔹 Limpa campos de UG Empenho e sugestões
+  const buscaUgEmpenho = document.getElementById("buscaUgEmpenho");
+  if (buscaUgEmpenho) buscaUgEmpenho.value = "";
+
+  const hiddenUgEmpenho = document.getElementById("ugEmpenho");
+  if (hiddenUgEmpenho) hiddenUgEmpenho.value = "";
+
+  const resUgEmpenho = document.getElementById("resultadoBuscaUgEmpenho");
+  if (resUgEmpenho) resUgEmpenho.innerHTML = "";
+
+  // 🔹 Limpa itens antigos (legado) com proteção
   const elListaItens = document.getElementById("listaItens");
-if (elListaItens) elListaItens.innerHTML = "";
+  if (elListaItens) elListaItens.innerHTML = "";
 
-  // 🔹 zera totais
-  document.getElementById("quantidadeTotal").innerText = "0";
-  document.getElementById("valorTotal").innerText = "R$ 0,00";
+  // 🔹 Limpa as Notas Fiscais atuais e recria 1 bloco inicial
+  const containerNFs = document.getElementById("containerNotasFiscais");
+  if (containerNFs) {
+    containerNFs.innerHTML = "";
+    if (typeof contadorNotas !== "undefined") contadorNotas = 0;
+    if (typeof adicionarNotaFiscal === "function") adicionarNotaFiscal();
+  }
 
-  // 🔹 recria 1 item inicial
-  adicionarItem();
+  // 🔹 Zera totais com proteção
+  const elQtdTotal = document.getElementById("quantidadeTotal");
+  if (elQtdTotal) elQtdTotal.innerText = "0";
 
-  // 🔹 limpa mensagens
+  const elValorTotal = document.getElementById("valorTotal");
+  if (elValorTotal) elValorTotal.innerText = "R$ 0,00";
+
+  // 🔹 Limpa mensagens
   const retorno = document.getElementById("retorno");
   if (retorno) retorno.innerHTML = "";
 
-  const buscaUgEmpenho = document.getElementById("buscaUgEmpenho");
-if (buscaUgEmpenho) buscaUgEmpenho.value = "";
+  // 🔹 Reaplica visibilidade condicional dos campos
+  if (typeof ajustarCamposCondicionais === "function") {
+    ajustarCamposCondicionais();
+  }
 
-const hiddenUgEmpenho = document.getElementById("ugEmpenho");
-if (hiddenUgEmpenho) hiddenUgEmpenho.value = "";
-
-const resUgEmpenho = document.getElementById("resultadoBuscaUgEmpenho");
-if (resUgEmpenho) resUgEmpenho.innerHTML = "";
-
-// Adicione esta linha exatamente no fim da sua função limparFormulario():
-ajustarCamposCondicionais();
-
-// No final da função limparFormulario() em 3_scripts.html:
-if (typeof sairModoEdicaoCadastro === "function") {
-  sairModoEdicaoCadastro();
-}
-
+  // 🔹 Sai do modo de edição, se estiver ativo
+  if (typeof sairModoEdicaoCadastro === "function") {
+    sairModoEdicaoCadastro();
+  }
 }
 
 
@@ -1461,6 +1476,7 @@ function ajustarCamposCondicionais() {
  */
 function adicionarItem() {
   const container = document.getElementById("listaItens");
+  if (!container) return;
   const ordem = container.children.length + 1;
   const div = document.createElement("div");
   div.className = "item-card";
@@ -2771,6 +2787,122 @@ function preencherAnosBusca() {
   });
 }
 
+/**
+ * Coloca a tela #abaCadastro em Modo Somente Leitura para visualização do registro
+ */
+function ativarModoConsultaCadastro(dados) {
+  const container = document.getElementById("abaCadastro");
+  if (!container) return;
+
+  container.dataset.modoConsulta = "true";
+
+  // 1. Atualiza o cabeçalho com o Sequencial e badge de status (se ANULADO)
+  const titulo = container.querySelector(".cadastro-header h2");
+  const subtitulo = container.querySelector(".cadastro-header small");
+  const estaAnulado = String(dados.status || "").toUpperCase() === "ANULADO";
+
+  if (titulo) {
+    const badgeAnulado = estaAnulado
+      ? `<span style="background:#dc3545; color:#fff; font-size:12px; padding:3px 8px; border-radius:4px; margin-left:10px; vertical-align:middle;">ANULADO</span>`
+      : `<span style="background:#17a2b8; color:#fff; font-size:12px; padding:3px 8px; border-radius:4px; margin-left:10px; vertical-align:middle;">SOMENTE LEITURA</span>`;
+    titulo.innerHTML = `👁️ Consulta de Entrada — Sequencial: <span style="color:#1F4E78;">${dados.sequencial}</span> ${badgeAnulado}`;
+  }
+
+  if (subtitulo) {
+    subtitulo.innerHTML = estaAnulado && dados.infoAnulacao
+      ? `<strong style="color:#dc3545;">Registro Anulado:</strong> ${dados.infoAnulacao}`
+      : "Visualização completa do registro. Os campos estão bloqueados para edição.";
+  }
+
+  // 2. Desabilita todos os inputs, selects e textareas dentro de #abaCadastro
+  container.querySelectorAll("input, select, textarea").forEach((el) => {
+    el.dataset.origDisabled = el.disabled ? "1" : "0";
+    el.disabled = true;
+    el.style.backgroundColor = "#f8f9fa";
+    el.style.cursor = "default";
+  });
+
+  // 3. Oculta botões de ação que alteram dados (Limpar, Salvar, Atualizar Base, + NF, + Item, Remover)
+  container.querySelectorAll("button").forEach((btn) => {
+    if (btn.classList.contains("btn-voltar-consulta")) return;
+    btn.dataset.origDisplay = btn.style.display || "";
+    btn.style.display = "none";
+  });
+
+  // 4. Adiciona botão "Voltar para Consulta" no cabeçalho e no rodapé
+  const header = container.querySelector(".cadastro-header");
+  if (header && !header.querySelector(".btn-voltar-consulta")) {
+    const btnVoltarTopo = criarBotaoVoltarConsulta();
+    header.appendChild(btnVoltarTopo);
+  }
+
+  const btnSalvar = document.getElementById("btnSalvar");
+  if (btnSalvar && btnSalvar.parentElement && !btnSalvar.parentElement.querySelector(".btn-voltar-consulta")) {
+    const btnVoltarRodape = criarBotaoVoltarConsulta();
+    btnVoltarRodape.style.padding = "12px 24px";
+    btnVoltarRodape.style.fontSize = "15px";
+    btnSalvar.parentElement.appendChild(btnVoltarRodape);
+  }
+}
+
+function criarBotaoVoltarConsulta() {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "btn-voltar-consulta";
+  btn.innerHTML = "⬅️ Voltar para Consulta";
+  btn.style.cssText = "background:#6c757d; color:white; border:none; padding:8px 16px; border-radius:4px; cursor:pointer; font-weight:bold;";
+  btn.onclick = function () {
+    sairModoConsultaCadastro();
+  };
+  return btn;
+}
+
+/**
+ * Restaura o #abaCadastro para o modo normal de Novo Cadastro e retorna à tela de Consulta
+ */
+function sairModoConsultaCadastro() {
+  desativarModoConsultaCadastro();
+  limparFormulario();
+
+  // Retorna para a aba de Consulta/Gestão de Entradas
+  if (window._abaOrigemConsulta) {
+    document.querySelectorAll("[id^='aba']").forEach((el) => el.classList.add("hidden"));
+    const abaDestino = document.getElementById(window._abaOrigemConsulta);
+    if (abaDestino) abaDestino.classList.remove("hidden");
+  }
+}
+
+function desativarModoConsultaCadastro() {
+  const container = document.getElementById("abaCadastro");
+  if (!container || container.dataset.modoConsulta !== "true") return;
+
+  delete container.dataset.modoConsulta;
+
+  // 1. Reabilita os campos que não eram originalmente desabilitados
+  container.querySelectorAll("input, select, textarea").forEach((el) => {
+    if (el.dataset.origDisabled !== "1") {
+      el.disabled = false;
+      el.style.backgroundColor = "";
+      el.style.cursor = "";
+    }
+    delete el.dataset.origDisabled;
+  });
+
+  // 2. Restaura os botões originais e remove os botões temporários de "Voltar"
+  container.querySelectorAll(".btn-voltar-consulta").forEach((btn) => btn.remove());
+  container.querySelectorAll("button").forEach((btn) => {
+    if (btn.dataset.origDisplay !== undefined) {
+      btn.style.display = btn.dataset.origDisplay;
+      delete btn.dataset.origDisplay;
+    }
+  });
+
+  // 3. Restaura título e subtítulo originais
+  const titulo = container.querySelector(".cadastro-header h2");
+  const subtitulo = container.querySelector(".cadastro-header small");
+  if (titulo) titulo.innerHTML = "Novo Cadastro de Entrada";
+  if (subtitulo) subtitulo.innerHTML = 'Campos marcados com <span class="obrigatorio">*</span> são obrigatórios.';
+}
 
 
 </script>

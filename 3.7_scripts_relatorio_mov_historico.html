@@ -1,0 +1,294 @@
+<script>
+  let _movHistoricoOpcoesCarregadas = false;
+  let _dadosAnaliticosMovHistoricoAtual = [];
+
+  function inicializarRelatorioMovHistorico() {
+    if (!_movHistoricoOpcoesCarregadas) {
+      google.script.run
+        .withSuccessHandler(function(res) {
+          if (res && res.sucesso) {
+            preencherSelectMovHist("movHistFiltroTipo", res.tipos, "Todos os Tipos");
+            preencherSelectMovHist("movHistFiltroConta", res.contas, "Todas as Contas");
+            preencherSelectMovHist("movHistFiltroOrigem", res.ugs, "Todas as UGs de Origem");
+            preencherSelectMovHist("movHistFiltroDestino", res.ugs, "Todas as UGs de Destino");
+            _movHistoricoOpcoesCarregadas = true;
+          }
+        })
+        .obterOpcoesFiltroRelatorioMovHistorico();
+    }
+    if (_dadosAnaliticosMovHistoricoAtual.length === 0) {
+      gerarRelatorioMovHistorico(false);
+    }
+  }
+
+  function preencherSelectMovHist(idSelect, lista, labelPadrao) {
+    const sel = document.getElementById(idSelect);
+    if (!sel) return;
+    sel.innerHTML = `<option value="">${labelPadrao}</option>`;
+    (lista || []).forEach(item => {
+      const opt = document.createElement("option");
+      if (item && typeof item === "object") {
+        opt.value = item.codigo || item.label || "";
+        opt.textContent = item.label || item.codigo || "";
+      } else {
+        opt.value = item;
+        opt.textContent = item;
+      }
+      sel.appendChild(opt);
+    });
+  }
+
+  function aplicarAtalhoAnoMovHistorico(ano) {
+    const ini = document.getElementById("movHistFiltroDataInicio");
+    const fim = document.getElementById("movHistFiltroDataFim");
+    const fonte = document.getElementById("movHistFiltroFonte");
+
+    if (ano === "2023" || ano === "2024" || ano === "2025") {
+      ini.value = `${ano}-01-01`;
+      fim.value = `${ano}-12-31`;
+      fonte.value = "HIST_MOV_23_25";
+    } else if (ano === "2026") {
+      ini.value = "2026-01-01";
+      fim.value = "2026-12-31";
+      fonte.value = "HIST_MOV_2026_INI";
+    } else {
+      ini.value = "";
+      fim.value = "";
+      fonte.value = "";
+    }
+    gerarRelatorioMovHistorico(false);
+  }
+
+  function limparFiltrosMovHistorico() {
+    document.getElementById("movHistFiltroFonte").value = "";
+    document.getElementById("movHistFiltroDataInicio").value = "";
+    document.getElementById("movHistFiltroDataFim").value = "";
+    document.getElementById("movHistFiltroTipo").value = "";
+    document.getElementById("movHistFiltroConta").value = "";
+    document.getElementById("movHistFiltroOrigem").value = "";
+    document.getElementById("movHistFiltroDestino").value = "";
+    document.getElementById("movHistFiltroBusca").value = "";
+    document.getElementById("filtroRapidoTabelaMovHist").value = "";
+    gerarRelatorioMovHistorico(false);
+  }
+
+  function gerarRelatorioMovHistorico(forcarAtualizacao) {
+    const tbody = document.getElementById("tbodyAnaliticoMovHistorico");
+    tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:26px; color:#1F4E78;">⏳ Consolidando histórico de movimentações por UG (2023 a 2026)...</td></tr>`;
+
+    if (forcarAtualizacao) {
+      _movHistoricoOpcoesCarregadas = false;
+    }
+
+    const filtros = {
+      forcarAtualizacao: !!forcarAtualizacao,
+      fonte: document.getElementById("movHistFiltroFonte").value,
+      dataInicio: document.getElementById("movHistFiltroDataInicio").value,
+      dataFim: document.getElementById("movHistFiltroDataFim").value,
+      tipoMovimentacao: document.getElementById("movHistFiltroTipo").value,
+      conta: document.getElementById("movHistFiltroConta").value,
+      ugOrigem: document.getElementById("movHistFiltroOrigem").value,
+      ugDestino: document.getElementById("movHistFiltroDestino").value,
+      busca: document.getElementById("movHistFiltroBusca").value
+    };
+
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (!res || !res.sucesso) {
+          tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; color:#dc2626; padding:20px;">❌ ${res ? res.message : "Erro inesperado."}</td></tr>`;
+          return;
+        }
+        renderizarRelatorioMovHistorico(res);
+        if (!_movHistoricoOpcoesCarregadas) {
+          inicializarRelatorioMovHistorico();
+        }
+      })
+      .withFailureHandler(function(err) {
+        tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; color:#dc2626; padding:20px;">❌ Falha na comunicação: ${err.message}</td></tr>`;
+      })
+      .gerarRelatorioMovimentacoesHistorico(filtros);
+  }
+
+  function formatarMoedaMovHist(v) {
+    return (Number(v) || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  }
+
+  function renderizarRelatorioMovHistorico(res) {
+    const k = res.kpis;
+    document.getElementById("kpiMovHistTotal").textContent = k.totalMovimentacoes.toLocaleString("pt-BR");
+    document.getElementById("kpiMovHistProcessos").textContent = k.qtdProcessos.toLocaleString("pt-BR");
+    document.getElementById("kpiMovHistQtdBens").textContent = `${k.qtdBens.toLocaleString("pt-BR")} un.`;
+    document.getElementById("kpiMovHistValor").textContent = formatarMoedaMovHist(k.valorTotal2026);
+    document.getElementById("kpiMovHistDestinos").textContent = k.qtdDestinos.toLocaleString("pt-BR");
+
+    // Resumo por Tipo
+    const tbTipo = document.getElementById("tbodyMovHistResumoTipo");
+    if (!res.resumoTipos || res.resumoTipos.length === 0) {
+      tbTipo.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#666;">Sem dados no filtro.</td></tr>`;
+    } else {
+      tbTipo.innerHTML = res.resumoTipos.map(t => `
+        <tr>
+          <td><strong>${t.tipo}</strong></td>
+          <td style="text-align:center;">${t.qtdLinhas.toLocaleString("pt-BR")}</td>
+          <td style="text-align:center;">${t.qtdBens.toLocaleString("pt-BR")}</td>
+          <td style="text-align:right; font-weight:600;">${t.valor > 0 ? formatarMoedaMovHist(t.valor) : "-"}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Consolidação por UG de Origem
+    const tbOrig = document.getElementById("tbodyMovHistResumoOrigem");
+    if (!res.resumoOrigens || res.resumoOrigens.length === 0) {
+      tbOrig.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#666;">Sem dados no filtro.</td></tr>`;
+    } else {
+      tbOrig.innerHTML = res.resumoOrigens.map(o => `
+        <tr>
+          <td><strong>${o.ug}</strong></td>
+          <td style="text-align:center;">${o.qtdProcessos.toLocaleString("pt-BR")}</td>
+          <td style="text-align:center;">${o.qtdLinhas.toLocaleString("pt-BR")}</td>
+          <td style="text-align:center; font-weight:700; color:#1F4E78;">${o.qtdBens.toLocaleString("pt-BR")}</td>
+        </tr>
+      `).join("");
+    }
+
+    // Consolidação por UG de Destino
+    const tbDest = document.getElementById("tbodyMovHistResumoDestino");
+    if (!res.resumoDestinos || res.resumoDestinos.length === 0) {
+      tbDest.innerHTML = `<tr><td colspan="4" style="text-align:center; color:#666;">Sem dados no filtro.</td></tr>`;
+    } else {
+      tbDest.innerHTML = res.resumoDestinos.map(d => `
+        <tr>
+          <td><strong>${d.ug}</strong></td>
+          <td style="text-align:center;">${d.qtdProcessos.toLocaleString("pt-BR")}</td>
+          <td style="text-align:center;">${d.qtdLinhas.toLocaleString("pt-BR")}</td>
+          <td style="text-align:center; font-weight:700; color:#15803d;">${d.qtdBens.toLocaleString("pt-BR")}</td>
+        </tr>
+      `).join("");
+    }
+
+    _dadosAnaliticosMovHistoricoAtual = res.registros || [];
+    renderizarTabelaAnaliticaMovHistorico(_dadosAnaliticosMovHistoricoAtual);
+  }
+
+  function formatarCelulaUgUnidadeMovHist(ugRotulo, unidadeOriginal) {
+    const ug = String(ugRotulo || "").trim();
+    const unid = String(unidadeOriginal || "").trim();
+    if (!ug && !unid) return "-";
+    if (ug && unid && ug.toUpperCase() !== unid.toUpperCase()) {
+      return `<strong>${ug}</strong><span class="sub-unid-movh">${unid}</span>`;
+    }
+    return `<strong>${ug || unid}</strong>`;
+  }
+
+  function renderizarTabelaAnaliticaMovHistorico(lista) {
+    const tbody = document.getElementById("tbodyAnaliticoMovHistorico");
+    const contador = document.getElementById("contadorRegistrosMovHist");
+    contador.textContent = `(${lista.length.toLocaleString("pt-BR")} registro(s) exibido(s))`;
+
+    if (lista.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="14" style="text-align:center; padding:24px; color:#666;">Nenhuma movimentação encontrada para os filtros informados.</td></tr>`;
+      return;
+    }
+
+    const limite = Math.min(lista.length, 1000);
+    let html = "";
+
+    for (let i = 0; i < limite; i++) {
+      const r = lista[i];
+      const badgeClass = r.origem === "HIST_MOV_2026_INI" ? "badge-movh-2026" : "badge-movh-2325";
+
+      const origemHtml = formatarCelulaUgUnidadeMovHist(r.ugOrigemRotulo, r.unidadeOrigem);
+      const destinoHtml = formatarCelulaUgUnidadeMovHist(r.ugDestinoRotulo, r.unidadeDestino);
+
+      const docs = [];
+      if (r.nlSaida) docs.push(`NL Saída: ${r.nlSaida}`);
+      if (r.nlEntrada) docs.push(`NL Ent.: ${r.nlEntrada}`);
+      if (r.tr) docs.push(`TR: ${r.tr}`);
+      if (r.gm) docs.push(`GM: ${r.gm}`);
+
+      const infoExtra = [r.detalhesExtras, r.observacoes].filter(Boolean).join(" | ") || "-";
+      const contaExib = r.contaRotulo || r.contaFormatada || r.conta || "-";
+
+      html += `
+        <tr>
+          <td><span class="badge-movh-fonte ${badgeClass}">${r.origemLabel}</span></td>
+          <td><strong>${r.sequencial || "-"}</strong></td>
+          <td>${r.dataRegistro || "-"}</td>
+          <td>${r.tipoMovimentacao}</td>
+          <td>${r.processo || "-"}</td>
+          <td>${origemHtml}</td>
+          <td>${destinoHtml}</td>
+          <td style="text-align:center;">${r.qtd}</td>
+          <td>${contaExib}</td>
+          <td style="text-align:right; font-weight:600;">${r.valor > 0 ? formatarMoedaMovHist(r.valor) : "-"}</td>
+          <td style="font-size:11px;">${docs.join(" | ") || "-"}</td>
+          <td>${r.dataConclusao || "-"}</td>
+          <td><span class="badge-movh-concluido">CONCLUÍDO</span></td>
+          <td style="max-width:250px; font-size:11px;">${infoExtra}</td>
+        </tr>
+      `;
+    }
+
+    if (lista.length > 1000) {
+      html += `<tr><td colspan="14" style="text-align:center; background:#fefce8; color:#854d0e; padding:10px;">
+        Exibindo os primeiros 1.000 registros de ${lista.length.toLocaleString("pt-BR")}. Utilize os filtros ou clique em <strong>Exportar CSV/Excel</strong> para baixar todos.
+      </td></tr>`;
+    }
+
+    tbody.innerHTML = html;
+  }
+
+  function filtrarTabelaRapidaMovHistorico() {
+    const termo = (document.getElementById("filtroRapidoTabelaMovHist").value || "").trim().toUpperCase();
+    if (!termo) {
+      renderizarTabelaAnaliticaMovHistorico(_dadosAnaliticosMovHistoricoAtual);
+      return;
+    }
+    const filtrada = _dadosAnaliticosMovHistoricoAtual.filter(r => {
+      const txt = `${r.origemLabel} ${r.sequencial} ${r.dataRegistro} ${r.tipoMovimentacao} ${r.processo} ${r.ugOrigem} ${r.ugOrigemRotulo} ${r.unidadeOrigem} ${r.ugDestino} ${r.ugDestinoRotulo} ${r.unidadeDestino} ${r.contaRotulo || r.conta} ${r.nlSaida} ${r.nlEntrada} ${r.tr} ${r.gm} ${r.detalhesExtras} ${r.observacoes}`.toUpperCase();
+      return txt.includes(termo);
+    });
+    renderizarTabelaAnaliticaMovHistorico(filtrada);
+  }
+
+  function exportarExcelMovHistorico() {
+    if (!_dadosAnaliticosMovHistoricoAtual || _dadosAnaliticosMovHistoricoAtual.length === 0) {
+      alert("Não há dados carregados para exportar.");
+      return;
+    }
+
+    const cabecalho = [
+      "Origem", "Sequencial / Doc", "Data", "Tipo de Movimentação", "Processo",
+      "Código UG Origem", "UG Origem Consolidada", "Unidade / Local Origem Original",
+      "Código UG Destino", "UG Destino Consolidada", "Unidade / Local Destino Original",
+      "Quantidade Bens", "Conta Contábil", "Valor", "NL Saída", "NL Entrada",
+      "TR", "GM", "Data Conclusão", "Status", "Detalhes Extras", "Observações"
+    ];
+
+    const linhas = [cabecalho.join(";")];
+    _dadosAnaliticosMovHistoricoAtual.forEach(r => {
+      const cols = [
+        r.origemLabel, r.sequencial, r.dataRegistro, r.tipoMovimentacao, r.processo,
+        r.ugOrigem, r.ugOrigemRotulo, r.unidadeOrigem,
+        r.ugDestino, r.ugDestinoRotulo, r.unidadeDestino,
+        String(r.qtd).replace(".", ","), r.contaRotulo || r.conta,
+        r.valor.toFixed(2).replace(".", ","),
+        r.nlSaida, r.nlEntrada, r.tr, r.gm, r.dataConclusao, r.status,
+        (r.detalhesExtras || "").replace(/[\r\n;]+/g, " "),
+        (r.observacoes || "").replace(/[\r\n;]+/g, " ")
+      ].map(v => `"${String(v || "").replace(/"/g, '""')}"`);
+      linhas.push(cols.join(";"));
+    });
+
+    const csvContent = "\uFEFF" + linhas.join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `Relatorio_Movimentacoes_Historico_UG_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }
+</script>

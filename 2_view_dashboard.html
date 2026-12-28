@@ -1,0 +1,248 @@
+<!-- ================= DASHBOARD EXECUTIVO ================= -->
+<div id="abaDashboardExecutivo" class="hidden">
+  <style>
+    .dash-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+      background: #1F4E78;
+      color: #fff;
+      padding: 18px 22px;
+      border-radius: 8px;
+      margin-bottom: 16px;
+    }
+    .dash-header h2 { margin: 0; font-size: 1.35rem; }
+    .dash-header small { color: #d6e4f0; }
+
+    .dash-filtros {
+      display: grid;
+      grid-template-columns: 120px 170px 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+    @media (max-width: 768px) {
+      .dash-filtros { grid-template-columns: 1fr; }
+    }
+
+    .dash-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    .dash-kpi-card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.06);
+      border-left: 4px solid #1F4E78;
+    }
+    .dash-kpi-card.verde   { border-left-color: #28a745; }
+    .dash-kpi-card.azul    { border-left-color: #0d6efd; }
+    .dash-kpi-card.ciano   { border-left-color: #17a2b8; }
+    .dash-kpi-card.laranja { border-left-color: #f59e0b; }
+    .dash-kpi-card.roxo    { border-left-color: #6f42c1; }
+
+    .dash-kpi-label { font-size: 11px; text-transform: uppercase; color: #6c757d; font-weight: bold; }
+    .dash-kpi-valor { font-size: 1.45rem; font-weight: bold; color: #1F4E78; margin: 6px 0 2px 0; }
+    .dash-kpi-sub   { font-size: 11.5px; color: #777; }
+
+    .dash-charts-grid {
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    .dash-charts-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 16px;
+    }
+    @media (max-width: 900px) {
+      .dash-charts-grid, .dash-charts-grid-2 { grid-template-columns: 1fr; }
+    }
+
+    .dash-chart-box {
+      position: relative;
+      height: 290px;
+      width: 100%;
+    }
+    .dash-btn-group {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .dash-btn {
+      border: none;
+      border-radius: 5px;
+      padding: 9px 14px;
+      font-size: 12.5px;
+      font-weight: bold;
+      cursor: pointer;
+      color: #fff;
+    }
+    .dash-btn-primary { background: #1F4E78; }
+    .dash-btn-excel   { background: #198754; }
+    .dash-btn-pdf     { background: #dc3545; }
+    .dash-btn:disabled { opacity: 0.55; cursor: not-allowed; }
+  </style>
+
+  <div class="dash-header">
+    <div>
+      <h2>📊 Dashboard Executivo de Entradas e Movimentações</h2>
+      <small id="dashSubtituloPeriodo">Visão gerencial consolidada de incorporações e fluxo patrimonial</small>
+    </div>
+    <div class="dash-btn-group">
+      <button id="btnDashExcel" class="dash-btn dash-btn-excel" onclick="exportarDashboardExcel()" disabled>📥 Excel</button>
+      <button id="btnDashPdf" class="dash-btn dash-btn-pdf" onclick="exportarDashboardPDF()" disabled>📄 PDF</button>
+    </div>
+  </div>
+
+  <!-- FILTROS -->
+  <div class="card">
+    <div class="dash-filtros">
+      <div>
+        <label for="dashFiltroAno">Ano</label>
+        <select id="dashFiltroAno"></select>
+      </div>
+      <div>
+        <label for="dashFiltroMes">Período</label>
+        <select id="dashFiltroMes">
+          <option value="TODOS">Ano Inteiro (Jan–Dez)</option>
+          <option value="01">Janeiro</option>
+          <option value="02">Fevereiro</option>
+          <option value="03">Março</option>
+          <option value="04">Abril</option>
+          <option value="05">Maio</option>
+          <option value="06">Junho</option>
+          <option value="07">Julho</option>
+          <option value="08">Agosto</option>
+          <option value="09">Setembro</option>
+          <option value="10">Outubro</option>
+          <option value="11">Novembro</option>
+          <option value="12">Dezembro</option>
+        </select>
+      </div>
+      <div>
+        <label for="dashFiltroUg">Unidade Gestora (UG)</label>
+        <select id="dashFiltroUg">
+          <option value="TODAS">Todas as UGs</option>
+        </select>
+      </div>
+      <div>
+        <button id="btnCarregarDash" class="dash-btn dash-btn-primary" onclick="carregarDashboardExecutivo()">
+          🔄 Atualizar Painel
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STATUS / LOADER INTERNO -->
+  <div id="dashStatusMsg" style="text-align:center; padding: 14px; color:#1F4E78; font-weight:bold; display:none;">
+    ⏳ Consolidando indicadores de Entradas e Movimentações...
+  </div>
+
+  <!-- CONTEÚDO DO PAINEL -->
+  <div id="dashConteudo" class="hidden">
+
+    <!-- KPIs -->
+    <div class="dash-kpi-grid">
+      <div class="dash-kpi-card verde">
+        <div class="dash-kpi-label">Valor Incorporado</div>
+        <div class="dash-kpi-valor" id="kpiValorEntradas">R$ 0,00</div>
+        <div class="dash-kpi-sub" id="kpiProcessosEntradas">0 processos / TRs</div>
+      </div>
+      <div class="dash-kpi-card azul">
+        <div class="dash-kpi-label">Bens Incorporados</div>
+        <div class="dash-kpi-valor" id="kpiQtdBensEntradas">0</div>
+        <div class="dash-kpi-sub">Total de itens registrados</div>
+      </div>
+      <div class="dash-kpi-card ciano">
+        <div class="dash-kpi-label">Bens Movimentados</div>
+        <div class="dash-kpi-valor" id="kpiQtdBensMov">0</div>
+        <div class="dash-kpi-sub" id="kpiQtdDocsMov">0 documentos</div>
+      </div>
+      <div class="dash-kpi-card roxo">
+        <div class="dash-kpi-label">Valor Movimentado (UGs)</div>
+        <div class="dash-kpi-valor" id="kpiValorMov">R$ 0,00</div>
+        <div class="dash-kpi-sub">Com NL informada</div>
+      </div>
+      <div class="dash-kpi-card verde">
+        <div class="dash-kpi-label">Reaproveit. / Distrib.</div>
+        <div class="dash-kpi-valor" id="kpiReaproveitados">0</div>
+        <div class="dash-kpi-sub">Bens redistribuídos</div>
+      </div>
+      <div class="dash-kpi-card laranja">
+        <div class="dash-kpi-label">Recolhidos ao Depósito</div>
+        <div class="dash-kpi-valor" id="kpiRecolhidos">0</div>
+        <div class="dash-kpi-sub">Bens recolhidos no período</div>
+      </div>
+    </div>
+
+    <!-- LINHA 1 DE GRÁFICOS -->
+    <div class="dash-charts-grid">
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">📈 Evolução Mensal no Ano (Valor Incorporado × Bens Movimentados)</div>
+        <div class="dash-chart-box"><canvas id="chartDashEvolucao"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">🍩 Entradas por Origem / Tipo de Recurso</div>
+        <div class="dash-chart-box"><canvas id="chartDashTipoEntrada"></canvas></div>
+      </div>
+    </div>
+
+    <!-- LINHA 2 DE GRÁFICOS -->
+    <div class="dash-charts-grid-2">
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">🏛️ Top 10 UGs por Valor Incorporado (R$)</div>
+        <div class="dash-chart-box"><canvas id="chartDashTopUgs"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">🚛 Bens Movimentados por Tipo de Operação</div>
+        <div class="dash-chart-box"><canvas id="chartDashTipoMov"></canvas></div>
+      </div>
+    </div>
+
+    <!-- TABELAS EXECUTIVAS -->
+    <div class="dash-charts-grid-2">
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">🧾 Resumo de Entradas por Conta Contábil</div>
+        <div style="max-height: 320px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Conta Contábil</th>
+                <th style="text-align:center;">Qtd. Bens</th>
+                <th style="text-align:right;">Valor Total</th>
+                <th style="text-align:right;">%</th>
+              </tr>
+            </thead>
+            <tbody id="dashTabelaContas"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-title" style="margin-top:0;">🏢 Ranking Consolidado por UG</div>
+        <div style="max-height: 320px; overflow-y: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Unidade Gestora (UG)</th>
+                <th style="text-align:right;">Entradas (R$)</th>
+                <th style="text-align:center;">Bens Entr.</th>
+                <th style="text-align:center;">Saída Mov.</th>
+                <th style="text-align:center;">Receb. Mov.</th>
+              </tr>
+            </thead>
+            <tbody id="dashTabelaUgs"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>

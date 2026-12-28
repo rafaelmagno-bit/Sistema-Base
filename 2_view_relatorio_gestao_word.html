@@ -1,0 +1,434 @@
+<div id="abaRelatorioGestaoWord" class="hidden">
+  <style>
+    .gestao-sec-card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-left: 4px solid #1F4E78;
+      border-radius: 8px;
+      padding: 18px 20px;
+      margin-bottom: 18px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .gestao-sec-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .gestao-sec-title {
+      font-size: 15px;
+      font-weight: 800;
+      color: #1F4E78;
+      margin: 0;
+    }
+    .gestao-badge-num {
+      background: #e0f2fe;
+      color: #0369a1;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .gestao-textarea {
+      width: 100%;
+      min-height: 92px;
+      padding: 10px 12px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-family: "Segoe UI", Calibri, sans-serif;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #1e293b;
+      resize: vertical;
+      box-sizing: border-box;
+    }
+    .gestao-textarea:focus {
+      outline: none;
+      border-color: #1F4E78;
+      box-shadow: 0 0 0 2px rgba(31, 78, 120, 0.15);
+    }
+    .gestao-chart-box {
+      position: relative;
+      height: 290px;
+      width: 100%;
+      margin-top: 14px;
+      padding: 10px;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+    }
+    .inv-kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+      gap: 10px;
+      margin: 12px 0 14px 0;
+    }
+    .inv-kpi-item {
+      background: #f8fafc;
+      border: 1px solid #cbd5e1;
+      border-top: 3px solid #1F4E78;
+      border-radius: 6px;
+      padding: 10px 12px;
+    }
+    .inv-kpi-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      color: #475569;
+    }
+    .inv-kpi-val {
+      font-size: 16px;
+      font-weight: 800;
+      color: #1F4E78;
+      margin-top: 3px;
+    }
+  </style>
+
+  <div class="home-container" style="padding-top: 0; margin-top: 0;">
+    <div class="home-header" style="margin-bottom: 18px; text-align: left; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+      <div>
+        <h1 style="margin-top: 0;">📝 Gerador de Relatório de Gestão (Word / .docx)</h1>
+        <p>Consolidação institucional do tópico <strong>1. Gestão de Bens Móveis Permanentes e de Almoxarifado Central</strong> (PROAD / DGPD / UFPE).</p>
+      </div>
+      <div style="display: flex; gap: 8px; align-items: center;">
+        <span id="badgeStatusGemini" style="font-size: 12px; padding: 5px 10px; border-radius: 6px; background: #f1f5f9; color: #475569; font-weight: 600;">
+          🤖 Verificando IA...
+        </span>
+        <button type="button" onclick="abrirModalChaveGemini()"
+                style="background: #1e293b; color: #fff; border: none; padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12.5px;">
+          🔑 Configurar Chave Gemini
+        </button>
+      </div>
+    </div>
+
+    <!-- PARÂMETROS DO RELATÓRIO -->
+    <div class="card">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px;">
+        <div class="section-title" style="margin: 0;">1. Selecione o Período e as Fontes de Dados</div>
+        <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+          <button type="button" onclick="definirPeriodoRelatorioGestao('2024')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Exercício 2024</button>
+          <button type="button" onclick="definirPeriodoRelatorioGestao('2025')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Exercício 2025</button>
+          <button type="button" onclick="definirPeriodoRelatorioGestao('2026')" style="background:#f8fafc; border:1px solid #cbd5e1; padding:4px 10px; border-radius:4px; font-size:12px; cursor:pointer;">Exercício 2026</button>
+        </div>
+      </div>
+
+      <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; align-items: end;">
+        <div>
+          <label for="gestaoDataInicio">Data Inicial *</label>
+          <input type="date" id="gestaoDataInicio">
+        </div>
+
+        <div>
+          <label for="gestaoDataFim">Data Final *</label>
+          <input type="date" id="gestaoDataFim">
+        </div>
+
+        <div>
+          <label for="gestaoTituloPeriodo">Identificação do Período no Documento</label>
+          <input type="text" id="gestaoTituloPeriodo" placeholder="Ex: Exercício 2025">
+        </div>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 14px; padding: 12px 14px; background: #f8fafc; border-radius: 6px; border: 1px solid #e2e8f0;">
+        <div style="display: flex; flex-wrap: wrap; gap: 20px;">
+          <label style="display: flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; font-weight: 600; font-size: 13px;">
+            <input type="checkbox" id="chkGestaoAtual" checked style="width: auto;">
+            Incluir dados do Sistema Atual (ENTRADA / MOVIMENTAÇÃO)
+          </label>
+
+          <label style="display: flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; font-weight: 600; font-size: 13px;">
+            <input type="checkbox" id="chkGestaoHistorico" checked style="width: auto;">
+            Incluir dados dos Controles Anteriores (Histórico 2023 – Início 2026)
+          </label>
+
+          <label style="display: flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; font-weight: 600; font-size: 13px; color: #1F4E78;">
+            <input type="checkbox" id="chkGestaoUsarIA" checked style="width: auto;">
+            ✨ Redigir análises executivas com Gemini IA
+          </label>
+        </div>
+
+        <div style="padding-top: 8px; border-top: 1px dashed #cbd5e1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px;">
+          <label style="display: flex; align-items: center; gap: 7px; margin: 0; cursor: pointer; font-weight: 700; font-size: 13px; color: #0f766e;">
+            <input type="checkbox" id="chkGestaoInventario" style="width: auto;">
+            📋 Incluir tópico 1.8 — Inventário Físico Anual de Bens Móveis (busca automática na pasta do Drive)
+          </label>
+          <span style="font-size: 11.5px; color: #64748b;">
+            Opcional: marque apenas quando o inventário do exercício já estiver concluído na pasta oficial.
+          </span>
+        </div>
+      </div>
+
+      <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid #eee;">
+        <button type="button" id="btnConsolidarGestao" onclick="consolidarPreviaRelatorioGestao()"
+                style="background: #1F4E78; color: white; border: none; padding: 10px 22px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13.5px;">
+          📊 Consolidar Dados e Gerar Prévia
+        </button>
+      </div>
+    </div>
+
+    <!-- ÁREA DE PRÉVIA EDITÁVEL E DOWNLOAD WORD -->
+    <div id="painelPreviaRelatorioGestao" class="hidden">
+      <div class="card" style="background: #eff6ff; border: 1px solid #bfdbfe; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+        <div>
+          <strong style="color: #1e3a8a; font-size: 15px;">✅ Prévia Consolidada — Revise os textos abaixo antes de gerar o Word</strong>
+          <div id="infoOrigemTextoGestao" style="font-size: 12.5px; color: #1d4ed8; margin-top: 3px;"></div>
+        </div>
+        <button type="button" id="btnBaixarDocxGestao" onclick="baixarRelatorioGestaoWordDocx()"
+                style="background: #15803d; color: white; border: none; padding: 11px 24px; border-radius: 6px; cursor: pointer; font-weight: 800; font-size: 14px; box-shadow: 0 3px 10px rgba(21, 128, 61, 0.25);">
+          📄 Baixar Arquivo Word (.docx)
+        </button>
+      </div>
+
+      <!-- INTRODUÇÃO -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">Introdução — Propósito e Importância da Gestão Patrimonial</h3>
+          <span class="gestao-badge-num">Texto Institucional Editável</span>
+        </div>
+        <textarea id="txtGestaoIntro" class="gestao-textarea" rows="4"></textarea>
+      </div>
+
+      <!-- 1.1 REGISTRO PATRIMONIAL -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.1. Registro e Incorporação Patrimonial</h3>
+          <span class="gestao-badge-num" id="badgeGestaoRegistro">0 bens | R$ 0,00</span>
+        </div>
+        <textarea id="txtGestaoRegistro" class="gestao-textarea"></textarea>
+        <div class="row g-3 mt-2">
+          <div class="col-md-6">
+            <div style="overflow-x: auto; max-height: 250px;">
+              <table style="margin-top: 6px; font-size: 12px;">
+                <thead>
+                  <tr><th>Código PCASP</th><th>Descrição da Conta</th><th style="text-align:center;">Qtd. Bens</th><th style="text-align:right;">Valor Total</th></tr>
+                </thead>
+                <tbody id="tbodyGestaoContas"></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div class="gestao-chart-box">
+              <canvas id="chartGestaoEntradasTipo"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1.2 RECOLHIMENTO DE INSERVÍVEIS -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.2. Recolhimento de Bens Permanentes Inservíveis</h3>
+          <span class="gestao-badge-num" id="badgeGestaoRecolhimento">0 bens</span>
+        </div>
+        <textarea id="txtGestaoRecolhimento" class="gestao-textarea"></textarea>
+        <div class="gestao-chart-box">
+          <canvas id="chartGestaoRecolhimento"></canvas>
+        </div>
+      </div>
+
+      <!-- 1.3 TRANSFERÊNCIA DE BENS PERMANENTES -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.3. Transferência de Bens Permanentes</h3>
+          <span class="gestao-badge-num" id="badgeGestaoTransferencia">0 bens</span>
+        </div>
+        <textarea id="txtGestaoTransferencia" class="gestao-textarea"></textarea>
+        <div style="overflow-x: auto; max-height: 240px; margin-top: 10px;">
+          <table style="margin-top: 0; font-size: 12px;">
+            <thead>
+              <tr><th>Unidade / Centro de Destino</th><th style="text-align:center;">Quantidade de Bens Transferidos</th></tr>
+            </thead>
+            <tbody id="tbodyGestaoTransferencia"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 1.4 DISTRIBUIÇÃO DE BENS NOVOS -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.4. Distribuição de Bens Permanentes Novos</h3>
+          <span class="gestao-badge-num" id="badgeGestaoDistribuicao">0 bens</span>
+        </div>
+        <textarea id="txtGestaoDistribuicao" class="gestao-textarea"></textarea>
+        <div class="row g-3 mt-2">
+          <div class="col-md-6">
+            <div class="gestao-chart-box">
+              <canvas id="chartGestaoDistribuicao"></canvas>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div style="overflow-x: auto; max-height: 290px;">
+              <table style="margin-top: 14px; font-size: 12px;">
+                <thead>
+                  <tr><th>Unidade Contemplada</th><th style="text-align:center;">Bens Distribuídos</th></tr>
+                </thead>
+                <tbody id="tbodyGestaoDistUnidades"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1.5 REAPROVEITAMENTO DE BENS -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.5. Reaproveitamento de Bens Permanentes Usados</h3>
+          <span class="gestao-badge-num" id="badgeGestaoReaproveitamento">0 bens</span>
+        </div>
+        <textarea id="txtGestaoReaproveitamento" class="gestao-textarea"></textarea>
+        <div class="row g-3 mt-2">
+          <div class="col-md-6">
+            <div class="gestao-chart-box">
+              <canvas id="chartGestaoReaproveitamento"></canvas>
+            </div>
+          </div>
+          <div class="col-md-6">
+            <div style="overflow-x: auto; max-height: 290px;">
+              <table style="margin-top: 14px; font-size: 12px;">
+                <thead>
+                  <tr><th>Unidade Beneficiada</th><th style="text-align:center;">Bens Reaproveitados</th></tr>
+                </thead>
+                <tbody id="tbodyGestaoReapUnidades"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1.6 RECEBIMENTO DE DOAÇÕES -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.6. Recebimento de Doações de Bens Permanentes</h3>
+          <span class="gestao-badge-num" id="badgeGestaoDoacoes">0 bens | R$ 0,00</span>
+        </div>
+        <textarea id="txtGestaoDoacoes" class="gestao-textarea"></textarea>
+        <div style="overflow-x: auto; max-height: 220px; margin-top: 10px;">
+          <table style="margin-top: 0; font-size: 12px;">
+            <thead>
+              <tr><th>Unidade Destino</th><th style="text-align:center;">Qtd. Bens Doados</th><th style="text-align:right;">Valor Incorporado</th></tr>
+            </thead>
+            <tbody id="tbodyGestaoDoacoes"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 1.7 OPERAÇÕES COMPLEMENTARES E QUADRO GERAL -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title">1.7. Movimentações Internas, Acautelamentos e Síntese Operacional</h3>
+          <span class="gestao-badge-num">Quadro Consolidado</span>
+        </div>
+        <textarea id="txtGestaoOperacoes" class="gestao-textarea"></textarea>
+
+        <div style="overflow-x: auto; margin-top: 12px;">
+          <table style="margin-top: 0; font-size: 12px;">
+            <thead>
+              <tr>
+                <th>Modalidade Operacional</th>
+                <th style="text-align:center;">Processos</th>
+                <th style="text-align:center;">Lançamentos</th>
+                <th style="text-align:center;">Total de Bens</th>
+              </tr>
+            </thead>
+            <tbody id="tbodyGestaoModalidades"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- 1.8 INVENTÁRIO FÍSICO ANUAL (OPCIONAL) -->
+      <div id="cardGestaoInventario" class="gestao-sec-card hidden" style="border-left-color: #0f766e;">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title" style="color: #0f766e;">1.8. Inventário Físico Anual de Bens Móveis</h3>
+          <span class="gestao-badge-num" id="badgeGestaoInventario" style="background: #ccfbf1; color: #115e59;">Drive / SIPAC</span>
+        </div>
+
+        <div id="alertaOrigemInventario" style="font-size: 12.5px; padding: 8px 12px; border-radius: 6px; margin-bottom: 10px; background: #f0fdf4; border: 1px solid #bbf7d0; color: #166534;"></div>
+
+        <div id="gridKpisInventario" class="inv-kpi-grid hidden"></div>
+
+        <textarea id="txtGestaoInventario" class="gestao-textarea" rows="6"></textarea>
+
+        <div id="blocoVisualInventario" class="hidden">
+          <div class="row g-3 mt-2">
+            <div class="col-md-5">
+              <div class="gestao-chart-box">
+                <canvas id="chartGestaoInventarioConservacao"></canvas>
+              </div>
+            </div>
+            <div class="col-md-7">
+              <div style="font-size: 12px; font-weight: 700; color: #1F4E78; margin-top: 14px; margin-bottom: 4px;">
+                Distribuição Patrimonial por Grupo Contábil (PCASP — Top 10 por Valor)
+              </div>
+              <div style="overflow-x: auto; max-height: 270px;">
+                <table style="margin-top: 0; font-size: 11.5px;">
+                  <thead>
+                    <tr>
+                      <th>Conta</th>
+                      <th>Grupo Contábil</th>
+                      <th style="text-align:center;">Qtd.</th>
+                      <th style="text-align:right;">Valor Ativo</th>
+                    </tr>
+                  </thead>
+                  <tbody id="tbodyGestaoInvContas"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div style="margin-top: 16px;">
+            <div style="font-size: 12px; font-weight: 700; color: #1F4E78; margin-bottom: 4px;">
+              Cobertura Física Inventariada por Unidade Gestora (UG)
+            </div>
+            <div style="overflow-x: auto; max-height: 260px;">
+              <table style="margin-top: 0; font-size: 11.5px;">
+                <thead>
+                  <tr>
+                    <th>UG</th>
+                    <th>Sigla</th>
+                    <th>Unidade Gestora</th>
+                    <th style="text-align:center;">Bens no Sistema</th>
+                    <th style="text-align:center;">Bens Inventariados</th>
+                    <th style="text-align:center;">Cobertura</th>
+                  </tr>
+                </thead>
+                <tbody id="tbodyGestaoInvUGs"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NOTAS COMPLEMENTARES (1.8 OU 1.9 DINÂMICO) -->
+      <div class="gestao-sec-card">
+        <div class="gestao-sec-header">
+          <h3 class="gestao-sec-title" id="tituloSecaoNotasExtras">1.8. Notas Complementares (Treinamentos e Ações Estratégicas — Opcional)</h3>
+          <span class="gestao-badge-num">Texto Institucional Editável</span>
+        </div>
+        <textarea id="txtGestaoNotasExtras" class="gestao-textarea" rows="3"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CONFIGURAÇÃO CHAVE GEMINI -->
+  <div id="modalChaveGeminiGestao" class="hidden" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.55); z-index: 9999; justify-content: center; align-items: center;">
+    <div class="card" style="width: 100%; max-width: 500px; background: #fff; border-radius: 8px; padding: 22px; box-shadow: 0 10px 25px rgba(0,0,0,0.3); margin: 20px;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; margin-bottom: 14px;">
+        <h4 style="margin: 0; color: #1F4E78;">🔑 Configurar Chave da API do Gemini</h4>
+        <button type="button" onclick="fecharModalChaveGemini()" style="background: none; border: none; font-size: 22px; cursor: pointer;">&times;</button>
+      </div>
+      <p style="font-size: 13px; color: #475569; line-height: 1.5;">
+        Cole abaixo sua chave gratuita do <strong>Google AI Studio</strong> (<code>aistudio.google.com/apikey</code>). Ela ficará armazenada com segurança no servidor do Google Apps Script para redigir as análises executivas e extrair os dados do Relatório de Inventário.
+      </p>
+      <div style="margin-bottom: 16px;">
+        <label for="inputChaveGeminiGestao">Chave de API (AIza...)</label>
+        <input type="password" id="inputChaveGeminiGestao" placeholder="Cole a chave aqui ou deixe em branco para remover..." style="width: 100%; padding: 9px; border: 1px solid #cbd5e1; border-radius: 4px; box-sizing: border-box;">
+      </div>
+      <div style="display: flex; justify-content: flex-end; gap: 10px;">
+        <button type="button" onclick="fecharModalChaveGemini()" style="background: #6c757d; color: #fff; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer;">Cancelar</button>
+        <button type="button" onclick="salvarConfigChaveGemini()" style="background: #1F4E78; color: #fff; border: none; padding: 8px 18px; border-radius: 4px; cursor: pointer; font-weight: bold;">💾 Salvar Chave</button>
+      </div>
+    </div>
+  </div>
+</div>

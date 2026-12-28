@@ -375,31 +375,91 @@
 
 <div id="abaImportarRmbSiads" class="container-fluid mt-4 hidden">
   <div class="container-fluid mt-3">
-    <h4>📊 Contábil > Importar RMB do SIADS</h4>
-    <p class="text-muted">Faça o upload do relatório TXT do SIADS para processamento e consolidação de saldos e depreciações.</p>
+    <h4>📊 Contábil &gt; RMB &gt; Importar RMB do SIADS</h4>
+    <p class="text-muted">Selecione o período de referência e anexe o(s) arquivo(s) <strong>.pdf</strong> do RMB gerado(s) no SIADS. O sistema identifica automaticamente uma ou várias UGs dentro do arquivo, sem salvar nada no Google Drive.</p>
 
-    <div class="card mb-4 border-primary shadow-sm">
-      <div class="card-header bg-primary text-white font-weight-bold">Parâmetros de Importação</div>
+    <div class="card mb-3 border-primary shadow-sm">
+      <div class="card-header bg-primary text-white fw-bold">
+        Parâmetros de Importação (Identificação Automática de UG)
+      </div>
       <div class="card-body">
         <form id="formImportarRmb" onsubmit="event.preventDefault(); processarArquivoRmb();">
-          <div class="row">
-            <div class="col-md-4 mb-3">
-              <label class="font-weight-bold">Período de Referência</label>
-              <input type="month" id="rmbReferencia" class="form-control" required>
+          <div class="row g-3 align-items-end">
+            <div class="col-md-4">
+              <label for="rmbReferencia" class="form-label fw-bold">Período de Referência <span class="text-danger">*</span></label>
+              <input type="month" id="rmbReferencia" class="form-control" onchange="atualizarStatusUgsRmb()" required>
             </div>
-            <div class="col-md-4 mb-3">
-              <label class="font-weight-bold">UG (Unidade Gestora)</label>
-              <input type="text" id="rmbUg" class="form-control" required placeholder="Ex: 153105">
-            </div>
-            <div class="col-md-4 mb-3">
-              <label class="font-weight-bold">Arquivo do RMB (.txt)</label>
-              <input type="file" id="rmbArquivo" class="form-control-file" accept=".txt" required>
+
+            <div class="col-md-8">
+              <label for="rmbArquivo" class="form-label fw-bold">Arquivo(s) do RMB (.pdf) <span class="text-danger">*</span></label>
+              <input type="file" id="rmbArquivo" class="form-control" accept=".pdf,application/pdf" multiple required>
             </div>
           </div>
-          <div class="text-right">
-            <button type="submit" class="btn btn-success font-weight-bold px-4">Processar e Importar 🚀</button>
+
+          <div class="d-flex justify-content-end mt-4">
+            <button type="submit" id="btnProcessarRmb" class="btn btn-success fw-bold px-4">
+              Ler PDF e Gravar na Planilha 🚀
+            </button>
           </div>
         </form>
+      </div>
+    </div>
+
+    <!-- Painel Minimalista de Status das UGs no Período Selecionado -->
+    <div id="cardStatusUgsRmb" class="card mb-4 shadow-sm border-0 hidden" style="background: #ffffff; border: 1px solid #e2e8f0 !important;">
+      <div class="card-body py-3 px-3">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+          <div class="d-flex align-items-center gap-2">
+            <span class="fw-bold text-dark" style="font-size: 0.92rem;">Situação das UGs</span>
+            <span id="badgePeriodoStatusRmb" class="badge bg-light text-secondary border"></span>
+            <span id="contadorProgressoRmb" class="small fw-semibold text-muted"></span>
+          </div>
+
+          <!-- Filtros rápidos minimalistas -->
+          <div class="btn-group btn-group-sm" role="group" aria-label="Filtro de status das UGs">
+            <button type="button" class="btn btn-outline-secondary active" data-filtro-ug="TODAS" onclick="filtrarChipsStatusRmb('TODAS', this)">Todas</button>
+            <button type="button" class="btn btn-outline-secondary" data-filtro-ug="FALTANDO" onclick="filtrarChipsStatusRmb('FALTANDO', this)">Faltando</button>
+            <button type="button" class="btn btn-outline-success" data-filtro-ug="IMPORTADAS" onclick="filtrarChipsStatusRmb('IMPORTADAS', this)">Importadas</button>
+          </div>
+        </div>
+
+        <!-- Barra fina de progresso -->
+        <div class="progress mb-3" style="height: 5px; background-color: #edf2f7;">
+          <div id="barraProgressoRmb" class="progress-bar bg-success" role="progressbar" style="width: 0%;"></div>
+        </div>
+
+        <!-- Grade compacta de chips -->
+        <div id="gridChipsUgsRmb" class="d-flex flex-wrap gap-2"></div>
+      </div>
+    </div>
+
+    <!-- Resumo da última importação realizada -->
+    <div id="containerResumoImportacaoRmb" class="card shadow-sm border-success hidden mb-4">
+      <div class="card-header bg-success text-white fw-bold d-flex justify-content-between align-items-center">
+        <span>✅ Resumo dos Dados Importados para RMB_UG</span>
+        <span id="badgeResumoRmb" class="badge bg-light text-dark"></span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped table-hover mb-0 align-middle" style="font-size: 12px;">
+            <thead class="table-dark text-center">
+              <tr>
+                <th>UG</th>
+                <th>Conta</th>
+                <th>Conta Deprec.</th>
+                <th>Saldo Anterior</th>
+                <th>Ent. Orçam.</th>
+                <th>Ent. Extra</th>
+                <th>Ent. Alt. Conta</th>
+                <th>Saída</th>
+                <th>Saída Alt. Conta</th>
+                <th>Saldo Atual</th>
+                <th>Deprec. Acum. Atual</th>
+              </tr>
+            </thead>
+            <tbody id="corpoResumoImportacaoRmb"></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
@@ -462,6 +522,317 @@
           <tbody id="corpoTabelaTransf"></tbody>
         </table>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- ABA DE CONCILIAÇÃO: SOMATÓRIO DO RMB SIADS (CONSOLIDADO DAS UGs)          -->
+<!-- ========================================================================= -->
+<div id="abaSomatorioRmbSiads" class="container-fluid mt-4 hidden">
+  <div class="card shadow-sm mb-4 border-primary">
+    <div class="card-header bg-primary text-white d-flex align-items-center justify-content-between">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-calculator"></i>
+        <h5 class="mb-0 fw-bold">Contábil &gt; Conciliação &gt; Somatório do RMB SIADS</h5>
+      </div>
+      <span class="badge bg-light text-primary fw-bold">Consolidado por Conta Contábil</span>
+    </div>
+
+    <div class="card-body">
+      <p class="text-muted mb-3" style="font-size: 13px;">
+        Consolida todas as UGs importadas na aba <code>RMB_UG</code> para o período de referência selecionado, somando por conta contábil o <strong>Saldo Inicial</strong>, <strong>Entradas</strong>, <strong>Saídas</strong>, <strong>Saldo Atual</strong> e <strong>Depreciação</strong>.
+      </p>
+
+      <div class="row g-3 align-items-end">
+        <div class="col-md-3">
+          <label for="somatorioRmbReferencia" class="form-label fw-bold">Período de Referência <span class="text-danger">*</span></label>
+          <input type="month" id="somatorioRmbReferencia" class="form-control" required>
+        </div>
+
+        <div class="col-md-3">
+          <label for="somatorioRmbFiltroContas" class="form-label fw-bold">Exibir Contas</label>
+          <select id="somatorioRmbFiltroContas" class="form-select" onchange="renderizarTabelaSomatorioRmb()">
+            <option value="TODAS">Todas as contas importadas</option>
+            <option value="COM_MOVIMENTO">Apenas com saldo ou movimentação</option>
+            <option value="ZERADAS">Apenas zeradas</option>
+          </select>
+        </div>
+
+        <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end">
+          <button type="button" id="btnExecutarSomatorioRmb" class="btn btn-primary fw-bold px-4" onclick="executarSomatorioRmbSiads()">
+            📊 Consolidar RMB SIADS
+          </button>
+          <button type="button" id="btnExportarSomatorioRmbExcel" class="btn btn-outline-success fw-bold" onclick="exportarSomatorioRmbSiadsExcel()" disabled>
+            📥 Exportar Excel
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alerta de cobertura das UGs importadas -->
+  <div id="alertaSomatorioRmb" class="hidden mb-3"></div>
+
+  <!-- Painel de Resultados -->
+  <div id="containerResultadoSomatorioRmb" class="hidden">
+
+    <!-- Cards Resumo -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-2">
+        <div class="card shadow-sm border-secondary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">SALDO INICIAL</small>
+            <span id="kpiSomRmbSaldoInicial" class="fs-6 fw-bold text-dark">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-2">
+        <div class="card shadow-sm border-success h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">ENTRADAS (MÊS)</small>
+            <span id="kpiSomRmbEntradas" class="fs-6 fw-bold text-success">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-2">
+        <div class="card shadow-sm border-danger h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">SAÍDAS (MÊS)</small>
+            <span id="kpiSomRmbSaidas" class="fs-6 fw-bold text-danger">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-2">
+        <div class="card shadow-sm border-primary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">SALDO ATUAL</small>
+            <span id="kpiSomRmbSaldoAtual" class="fs-6 fw-bold text-primary">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-2">
+        <div class="card shadow-sm border-warning h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">DEPRECIAÇÃO (MÊS)</small>
+            <span id="kpiSomRmbDepreciacaoMes" class="fs-6 fw-bold text-dark">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-2">
+        <div class="card shadow-sm border-secondary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">DEPREC. ACUMULADA</small>
+            <span id="kpiSomRmbDepreciacaoAcum" class="fs-6 fw-bold text-secondary">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabela Consolidada por Conta Contábil -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+        <span>Somatório Consolidado por Conta Contábil (Todas as UGs)</span>
+        <span id="badgePeriodoSomatorioRmb" class="badge bg-light text-dark"></span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped table-hover mb-0 align-middle" style="font-size: 12.5px;">
+            <thead class="table-secondary text-center">
+              <tr>
+                <th style="width: 12%;">Conta Contábil</th>
+                <th style="width: 8%;">UGs</th>
+                <th style="width: 14%;">Saldo Inicial</th>
+                <th style="width: 13%;">Entradas</th>
+                <th style="width: 13%;">Saídas</th>
+                <th style="width: 14%;">Saldo Atual</th>
+                <th style="width: 13%;">Depreciação (Mês)</th>
+                <th style="width: 13%;">Deprec. Acumulada</th>
+              </tr>
+            </thead>
+            <tbody id="corpoTabelaSomatorioRmb"></tbody>
+            <tfoot id="rodapeTabelaSomatorioRmb" class="table-dark fw-bold"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de Detalhamento por UG do Somatório RMB SIADS -->
+<div id="modalDetalheUgSomatorioRmb" class="hidden" style="position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 1060; display: none; align-items: center; justify-content: center; padding: 16px;">
+  <div class="card shadow-lg" style="width: 100%; max-width: 980px; max-height: 85vh; display: flex; flex-direction: column;">
+    <div class="card-header bg-dark text-white d-flex justify-content-between align-items: center">
+      <strong id="tituloModalDetalheUgSomatorioRmb">Detalhamento por UG</strong>
+      <button type="button" class="btn btn-sm btn-outline-light" onclick="fecharModalDetalheUgSomatorioRmb()">✕</button>
+    </div>
+    <div class="card-body p-0" style="overflow-y: auto;">
+      <table class="table table-sm table-bordered table-striped mb-0 align-middle" style="font-size: 12px;">
+        <thead class="table-light text-center">
+          <tr>
+            <th style="width: 9%;">UG</th>
+            <th style="width: 25%;">Unidade Gestora</th>
+            <th style="width: 11%;">Saldo Inicial</th>
+            <th style="width: 11%;">Entradas</th>
+            <th style="width: 11%;">Saídas</th>
+            <th style="width: 11%;">Saldo Atual</th>
+            <th style="width: 11%;">Deprec. (Mês)</th>
+            <th style="width: 11%;">Deprec. Acum.</th>
+          </tr>
+        </thead>
+        <tbody id="corpoModalDetalheUgSomatorioRmb"></tbody>
+      </table>
+    </div>
+    <div class="card-footer text-end">
+      <button type="button" class="btn btn-secondary btn-sm fw-bold" onclick="fecharModalDetalheUgSomatorioRmb()">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- ABA DE CONCILIAÇÃO: RMB SIADS (SOMA UGs) x MAPA DO RMB                    -->
+<!-- ========================================================================= -->
+<div id="abaConciliacaoRmb" class="container-fluid mt-4 hidden">
+  <div class="card shadow-sm mb-4 border-primary">
+    <div class="card-header bg-primary text-white d-flex align-items-center justify-content-between">
+      <div class="d-flex align-items-center gap-2">
+        <i class="bi bi-check2-square"></i>
+        <h5 class="mb-0 fw-bold">Contábil &gt; Conciliação &gt; RMB SIADS x Mapa do RMB</h5>
+      </div>
+      <span class="badge bg-light text-primary fw-bold">Confronto de Saldo Atual</span>
+    </div>
+
+    <div class="card-body">
+      <p class="text-muted mb-3" style="font-size: 13px;">
+        Consolida o <strong>Saldo Atual</strong> por conta contábil de todas as UGs importadas em <code>RMB_UG</code> e compara com os saldos do <code>MAPA_RMB</code> no período selecionado.
+      </p>
+
+      <div class="row g-3 align-items-end">
+        <div class="col-md-3">
+          <label for="concilRmbReferencia" class="form-label fw-bold">Período de Referência <span class="text-danger">*</span></label>
+          <input type="month" id="concilRmbReferencia" class="form-control" required>
+        </div>
+
+        <div class="col-md-3">
+          <label for="concilRmbFiltroStatus" class="form-label fw-bold">Exibir Contas</label>
+          <select id="concilRmbFiltroStatus" class="form-select" onchange="renderizarTabelaConciliacaoRmb()">
+            <option value="TODOS">Todas as contas</option>
+            <option value="DIVERGENTES">Apenas com divergência</option>
+            <option value="CONCILIADOS">Apenas conciliadas</option>
+          </select>
+        </div>
+
+        <div class="col-md-6 d-flex flex-wrap gap-2 justify-content-md-end">
+          <button type="button" id="btnExecutarConcilRmb" class="btn btn-primary fw-bold px-4" onclick="executarConciliacaoRmb()">
+            ⚖️ Conciliar Saldos
+          </button>
+          <button type="button" id="btnExportarConcilRmbExcel" class="btn btn-outline-success fw-bold" onclick="exportarConciliacaoRmbExcel()" disabled>
+            📊 Exportar Excel
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Alertas de Cobertura de UGs e Origem do Mapa -->
+  <div id="alertaConcilRmb" class="hidden mb-3"></div>
+
+  <!-- Painel de Resultados -->
+  <div id="containerResultadoConcilRmb" class="hidden">
+
+    <!-- Cards Resumo -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-3">
+        <div class="card shadow-sm border-secondary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">TOTAL RMB SIADS (SOMA UGs)</small>
+            <span id="kpiConcilSiads" class="fs-5 fw-bold text-dark">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3">
+        <div class="card shadow-sm border-secondary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">TOTAL MAPA DO RMB</small>
+            <span id="kpiConcilMapa" class="fs-5 fw-bold text-dark">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3">
+        <div class="card shadow-sm border-secondary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">DIFERENÇA (SIADS - MAPA)</small>
+            <span id="kpiConcilDiferenca" class="fs-5 fw-bold">R$ 0,00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="col-md-3">
+        <div class="card shadow-sm border-secondary h-100">
+          <div class="card-body py-2 px-3">
+            <small class="text-muted fw-bold d-block">SITUAÇÃO DAS CONTAS</small>
+            <span id="kpiConcilStatusContas" class="fs-6 fw-bold text-dark">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tabela de Conciliação -->
+    <div class="card shadow-sm mb-4">
+      <div class="card-header bg-dark text-white fw-bold d-flex justify-content-between align-items-center">
+        <span>Quadro Comparativo por Conta Contábil</span>
+        <span id="badgePeriodoConcilRmb" class="badge bg-light text-dark"></span>
+      </div>
+      <div class="card-body p-0">
+        <div class="table-responsive">
+          <table class="table table-bordered table-striped table-hover mb-0 align-middle" style="font-size: 12.5px;">
+            <thead class="table-secondary text-center">
+              <tr>
+                <th style="width: 14%;">Conta Contábil</th>
+                <th style="width: 22%;">Saldo Atual SIADS (Soma UGs)</th>
+                <th style="width: 12%;">Composição</th>
+                <th style="width: 22%;">Saldo Atual Mapa do RMB</th>
+                <th style="width: 16%;">Diferença (SIADS - Mapa)</th>
+                <th style="width: 14%;">Situação</th>
+              </tr>
+            </thead>
+            <tbody id="corpoTabelaConciliacaoRmb"></tbody>
+            <tfoot id="rodapeTabelaConciliacaoRmb" class="table-dark fw-bold"></tfoot>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal de Detalhamento por UG da Conta Selecionada -->
+<div id="modalDetalheUgConcil" class="hidden" style="position: fixed; inset: 0; background: rgba(0,0,0,0.55); z-index: 1060; display: none; align-items: center; justify-content: center; padding: 16px;">
+  <div class="card shadow-lg" style="width: 100%; max-width: 650px; max-height: 85vh; display: flex; flex-direction: column;">
+    <div class="card-header bg-dark text-white d-flex justify-content-between align-items-center">
+      <strong id="tituloModalDetalheUgConcil">Detalhamento por UG</strong>
+      <button type="button" class="btn btn-sm btn-outline-light" onclick="fecharModalDetalheUgConcil()">✕</button>
+    </div>
+    <div class="card-body p-0" style="overflow-y: auto;">
+      <table class="table table-sm table-bordered table-striped mb-0 align-middle" style="font-size: 12.5px;">
+        <thead class="table-light text-center">
+          <tr>
+            <th style="width: 20%;">UG</th>
+            <th style="width: 50%;">Unidade Gestora</th>
+            <th style="width: 30%;">Saldo Atual SIADS</th>
+          </tr>
+        </thead>
+        <tbody id="corpoModalDetalheUgConcil"></tbody>
+      </table>
+    </div>
+    <div class="card-footer text-end">
+      <button type="button" class="btn btn-secondary btn-sm fw-bold" onclick="fecharModalDetalheUgConcil()">Fechar</button>
     </div>
   </div>
 </div>
