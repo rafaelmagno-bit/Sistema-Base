@@ -725,7 +725,7 @@ function salvar() {
   if (blocoFade && !blocoFade.classList.contains("hidden")) {
     const fade = document.getElementById("fade").value.trim();
     if (!fade) {
-      alert("⚠️ [Seção 2 - Detalhes Específicos] O campo 'Projeto FADE' é obrigatório.");
+      alert("⚠️ [Seção 2 - Detalhes Específicos] O campo 'TTP' é obrigatório.");
       btn.disabled = false;
       return;
     }
@@ -1276,7 +1276,7 @@ function validarFormulario(dados) {
   // 🔹 FADE
   if (tipo.includes("FADE")) {
     if (!dados.fade) {
-      abrirModal("Erro", "Para FADE, informe o Projeto FADE.");
+      abrirModal("Erro", "Para FADE, informe o TTP.");
       return false;
     }
   }
@@ -2196,7 +2196,22 @@ function gerarPDFComprovante(dados, resp) {
   const agoraFmt = new Date().toLocaleString("pt-BR");
 
   const ugTexto = document.getElementById("buscaUg")?.value || dados.ug || "-";
-  const uorgTexto = document.getElementById("buscaUorg")?.value || dados.uorg || "-";
+  const normCodUorg = (v) => {
+    const s = String(v || "").replace(/\u00A0/g, "").replace(/\.0$/, "").trim();
+    if (!s) return "";
+    return /^\d+$/.test(s) ? (s.replace(/^0+/, "") || "0") : s.toUpperCase();
+  };
+
+  const valorCampoUorg = (document.getElementById("buscaUorg")?.value || "").trim();
+  let uorgTexto = valorCampoUorg || dados.uorg || "-";
+  if (uorgTexto !== "-" && !uorgTexto.includes(" - ") && Array.isArray(window.cacheOrganograma)) {
+    const alvo = normCodUorg(dados.uorg || uorgTexto);
+    const itemOrg = window.cacheOrganograma.find(o => normCodUorg(o.uorg) === alvo)
+      || window.cacheOrganograma.find(o => normCodUorg(o.sipac) === alvo);
+    if (itemOrg && itemOrg.descricao) {
+      uorgTexto = `${dados.uorg || uorgTexto} - ${String(itemOrg.descricao).trim()}`;
+    }
+  }
   const ugEmpenhoTexto = document.getElementById("buscaUgEmpenho")?.value || dados.ugEmpenho || "-";
 
   const emailCorresp = document.getElementById("emailServidor")?.value || "-";
@@ -2291,7 +2306,7 @@ function gerarPDFComprovante(dados, resp) {
     linhasDetalhes.push(["CPF Beneficiário:", dados.cpf || "-", "SIAPE Beneficiário:", dados.siape || "-"]);
   }
   if (dados.fade) {
-    linhasDetalhes.push(["Projeto FADE:", { content: dados.fade, colSpan: 3 }]);
+    linhasDetalhes.push(["TTP:", { content: dados.fade, colSpan: 3 }]);
   }
 
   if (linhasDetalhes.length > 0) {
@@ -2680,79 +2695,281 @@ function gerarRelatorioEntradaPDF() {
 
 function construirPDFEntradaFinal(dados) {
   const { jsPDF } = window.jspdf;
-  const doc = new jsPDF();
-  const azulUFPE = [31, 78, 120];
+  const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-  // Cabeçalho e Título
-  doc.setFontSize(16);
-  doc.setTextColor(azulUFPE[0], azulUFPE[1], azulUFPE[2]);
-  doc.text("COMPROVANTE DE ENTRADA E TOMBAMENTO", 105, 15, { align: "center" });
-  
-  doc.setFontSize(12);
-  doc.text(`REGISTRO SEQUENCIAL: ${dados.sequencial}`, 105, 22, { align: "center" });
+  // Paleta Institucional (idêntica a gerarPDFComprovante)
+  const azulEscuro = [31, 78, 120];   // #1F4E78
+  const azulClaro = [238, 244, 250];  // #EEF4FA
+  const cinzaTexto = [55, 65, 81];    // #374151
+  const cinzaBorda = [209, 213, 219]; // #D1D5DB
+  const amareloFundo = [255, 251, 235];
+  const amareloBorda = [245, 158, 11];
+  const vermelhoFundo = [254, 242, 242];
+  const vermelhoBorda = [220, 38, 38];
 
-  // Corpo do Relatório - DADOS DO PROCESSO
-  doc.setFontSize(10);
-  doc.setTextColor(0);
-  doc.setFont("helvetica", "bold");
-  doc.text("DADOS DO PROCESSO", 15, 34);
-  doc.setFont("helvetica", "normal");
-  // 🔥 Ajustado o texto de exibição da Data para Data de Registro
-  doc.text(`Processo: ${dados.processo} | Data Registro: ${dados.data} | Tipo: ${dados.tipo}`, 15, 39);
-  // 🔥 EXIBIÇÃO AVANÇADA DA UG E UORG COM DESCRIÇÕES:
-  const textoUg = dados.ugDescricao ? `${dados.ug} - ${dados.ugDescricao}` : dados.ug;
-  const textoUorg = dados.uorgDescricao ? `${dados.uorg} - ${dados.uorgDescricao}` : dados.uorg;
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const margin = 14;
+  const contentWidth = pageWidth - margin * 2;
 
-  doc.setFont("helvetica", "bold");
-  doc.text("UG Registro: ", 15, 49);
-  doc.setFont("helvetica", "normal");
-  doc.text(textoUg, 38, 49);
+  // Helpers de formatação
+  const seqTexto = String(dados.sequencial || "-");
+  const processoFormatado = String(dados.processo || "-").trim();
+  const processoSemPontuacao = processoFormatado.replace(/[^0-9]/g, "");
 
-  doc.setFont("helvetica", "bold");
-  doc.text("UORG Solicitante: ", 15, 54);
-  doc.setFont("helvetica", "normal");
-  doc.text(textoUorg, 46, 54);
-  
-  let proximaLinhaY = 59;
-  
-  
-  // Bloco Condicional: DADOS DO CO-RESPONSÁVEL
-  if (dados.corresponsavel && dados.corresponsavel !== "") {
-    doc.setFont("helvetica", "bold");
-    doc.text("DADOS DO CO-RESPONSÁVEL", 15, proximaLinhaY + 4);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Nome: ${dados.corresponsavel}`, 15, proximaLinhaY + 9);
-    doc.text(`CPF: ${dados.cpfCorresponsavel} | SIAPE: ${dados.siapeCorresponsavel}`, 15, proximaLinhaY + 14);
-    doc.text(`E-mail: ${dados.emailCorresponsavel} | Telefone: ${dados.telefoneCorresponsavel}`, 15, proximaLinhaY + 19);
-    proximaLinhaY = proximaLinhaY + 24;
+  const rawDataProc = dados.dataProcesso || dados.data || dados.dataRegistro || "";
+  const dataDocFmt = rawDataProc
+    ? (rawDataProc.includes("-") ? rawDataProc.split("-").reverse().join("/") : rawDataProc)
+    : "-";
+  const agoraFmt = new Date().toLocaleString("pt-BR");
+
+  const ugTexto = dados.ugDescricao ? `${dados.ug} - ${dados.ugDescricao}` : (dados.ug || "-");
+  const normCodUorg = (v) => {
+    const s = String(v || "").replace(/\u00A0/g, "").replace(/\.0$/, "").trim();
+    if (!s) return "";
+    return /^\d+$/.test(s) ? (s.replace(/^0+/, "") || "0") : s.toUpperCase();
+  };
+
+  let descUorg = String(dados.uorgDescricao || "").trim();
+  if (!descUorg && dados.uorg && Array.isArray(window.cacheOrganograma)) {
+    const alvo = normCodUorg(dados.uorg);
+    const itemOrg = window.cacheOrganograma.find(o => normCodUorg(o.uorg) === alvo)
+      || window.cacheOrganograma.find(o => normCodUorg(o.sipac) === alvo);
+    if (itemOrg && itemOrg.descricao) descUorg = String(itemOrg.descricao).trim();
   }
-  
-  doc.setDrawColor(azulUFPE[0], azulUFPE[1], azulUFPE[2]);
-  doc.line(15, proximaLinhaY, 195, proximaLinhaY);
+  const uorgTexto = descUorg ? `${dados.uorg} - ${descUorg}` : (dados.uorg || "-");
+  const ugEmpenhoTexto = dados.ugEmpenhoDescricao
+    ? `${dados.ugEmpenho} - ${dados.ugEmpenhoDescricao}`
+    : (dados.ugEmpenho || "-");
 
-  // Tabela de Itens com Tombamento
-  const colunas = ["Item", "Especificação do Material", "Qtd", "Valor Unit.", "Tombamento/Patrimônio"];
-  const corpo = dados.itens.map(it => [
-    it.ordem,
-    `${it.cadmat} - ${it.descricao}`,
-    it.qtd,
-    it.valorUnit.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'}),
-    it.tombamento || "Pendente"
-  ]);
+  const emailCorresp = dados.emailCorresponsavel || "-";
+  const telCorresp = dados.telefoneCorresponsavel || "-";
+
+  // --- CABEÇALHO MODERNO ---
+  doc.setFillColor(...azulEscuro);
+  doc.rect(0, 0, pageWidth, 28, "F");
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13.5);
+  doc.text("COMPROVANTE DE ENTRADA E TOMBAMENTO", margin, 12);
+
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(9);
+  doc.text("SISTEMA DE APOIO À GESTÃO PATRIMONIAL - UFPE", margin, 18);
+  doc.setFontSize(8);
+  doc.text(`Emitido em: ${agoraFmt}`, margin, 23.5);
+
+  // Badge do Sequencial à direita
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(pageWidth - margin - 52, 6, 52, 16, 2, 2, "F");
+  doc.setTextColor(...azulEscuro);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(7.5);
+  doc.text("REGISTRO SEQUENCIAL", pageWidth - margin - 26, 11, { align: "center" });
+  doc.setFontSize(12);
+  doc.text(seqTexto, pageWidth - margin - 26, 18.5, { align: "center" });
+
+  let y = 35;
+
+  function desenharTituloSecao(titulo) {
+    doc.setFillColor(...azulClaro);
+    doc.setDrawColor(...azulEscuro);
+    doc.rect(margin, y, contentWidth, 6.5, "F");
+    doc.setLineWidth(0.6);
+    doc.line(margin, y, margin, y + 6.5);
+    doc.setTextColor(...azulEscuro);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text(titulo, margin + 3, y + 4.5);
+    y += 8;
+  }
+
+  // --- SEÇÃO 1: DADOS DO PROCESSO ---
+  desenharTituloSecao("1. DADOS DO PROCESSO");
 
   doc.autoTable({
-    startY: proximaLinhaY + 5,
-    head: [colunas],
-    body: corpo,
-    headStyles: { fillColor: azulUFPE },
-    styles: { fontSize: 8 },
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2 },
     columnStyles: {
-      1: { cellWidth: 70 },
-      4: { cellWidth: 40, fontStyle: 'bold' }
-    }
+      0: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 38 },
+      1: { cellWidth: 62 },
+      2: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 36 },
+      3: { cellWidth: "auto" }
+    },
+    body: [
+      [
+        "Nº Processo:",
+        `${processoFormatado}\n(SIADS: ${processoSemPontuacao || "-"})`,
+        "Tipo de Entrada:",
+        dados.tipo || "-"
+      ],
+      [
+        "Data do Doc/Proc:",
+        dataDocFmt,
+        "UG Registro:",
+        ugTexto
+      ],
+      [
+        "UORG Solicitante:",
+        { content: uorgTexto, colSpan: 3 }
+      ]
+    ]
   });
 
-  doc.save(`Relatorio_Entrada_${dados.sequencial}.pdf`);
+  y = doc.lastAutoTable.finalY + 5;
+
+  // --- SEÇÃO 2: DETALHES ESPECÍFICOS ---
+  const linhasDetalhes = [];
+  if (dados.empenho || dados.ugEmpenho) {
+    linhasDetalhes.push(["Nº Empenho:", dados.empenho || "-", "UG Empenho:", ugEmpenhoTexto]);
+  }
+  if (dados.edital || dados.beneficiario) {
+    linhasDetalhes.push(["Edital:", dados.edital || "-", "Beneficiário:", dados.beneficiario || "-"]);
+  }
+  if (dados.cpf || dados.siape) {
+    linhasDetalhes.push(["CPF Beneficiário:", dados.cpf || "-", "SIAPE Beneficiário:", dados.siape || "-"]);
+  }
+  if (dados.fade) {
+    linhasDetalhes.push(["TTP:", { content: dados.fade, colSpan: 3 }]);
+  }
+
+  if (linhasDetalhes.length > 0) {
+    desenharTituloSecao("2. DETALHES ESPECÍFICOS");
+    doc.autoTable({
+      startY: y,
+      margin: { left: margin, right: margin },
+      theme: "grid",
+      styles: { fontSize: 8.5, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2 },
+      columnStyles: {
+        0: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 38 },
+        1: { cellWidth: 62 },
+        2: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 36 },
+        3: { cellWidth: "auto" }
+      },
+      body: linhasDetalhes
+    });
+    y = doc.lastAutoTable.finalY + 5;
+  }
+
+  // --- SEÇÃO 3: DADOS DO CORRESPONSÁVEL ---
+  desenharTituloSecao("3. DADOS DO CORRESPONSÁVEL");
+  doc.autoTable({
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    styles: { fontSize: 8.5, cellPadding: 2.5, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2 },
+    columnStyles: {
+      0: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 38 },
+      1: { cellWidth: 62 },
+      2: { fontStyle: "bold", fillColor: [249, 250, 251], cellWidth: 36 },
+      3: { cellWidth: "auto" }
+    },
+    body: [
+      [
+        "Servidor:",
+        dados.corresponsavel || "-",
+        "SIAPE / CPF:",
+        `${dados.siapeCorresponsavel || "-"} / ${dados.cpfCorresponsavel || "-"}`
+      ],
+      [
+        "E-mail:",
+        emailCorresp,
+        "Telefone:",
+        telCorresp
+      ]
+    ]
+  });
+
+  y = doc.lastAutoTable.finalY + 5;
+
+  // --- SEÇÃO 4: NOTAS FISCAIS E RELAÇÃO DE BENS (COM TOMBAMENTO) ---
+  desenharTituloSecao("4. NOTAS FISCAIS E RELAÇÃO DE BENS REGISTRADOS");
+
+  const linhasItensTabela = [];
+  let valorTotalGeral = 0;
+  let qtdTotalGeral = 0;
+
+  (dados.itens || []).forEach((it, idx) => {
+    const numNF = it.numeroNF || "-";
+    const fornNF = it.fornecedor ? ` (${it.fornecedor})` : "";
+    const qtd = Number(it.qtd || 0);
+    const vlrUnitComFrete = Number(it.valorUnit ?? it.valorUnitarioRateado ?? 0);
+    const subtotalItem = Number(it.valorTotalItem ?? Math.round(vlrUnitComFrete * qtd * 100) / 100);
+
+    valorTotalGeral = Math.round((valorTotalGeral + subtotalItem) * 100) / 100;
+    qtdTotalGeral += qtd;
+
+    const descricaoMaterial = it.desc || it.descricao || "";
+    const detalhesMaterial = [
+      `${it.cadmat ? it.cadmat + (descricaoMaterial ? " - " : "") : ""}${descricaoMaterial}`,
+      it.marca ? `Marca: ${it.marca}` : "",
+      it.info ? `Obs: ${it.info}` : "",
+      it.conta ? `Conta: ${it.conta}` : ""
+    ].filter(Boolean).join("\n");
+
+    linhasItensTabela.push([
+      String(idx + 1),
+      `${numNF}${fornNF}`,
+      detalhesMaterial,
+      String(qtd),
+      vlrUnitComFrete.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+      subtotalItem.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }),
+      it.tombamento || "Pendente"
+    ]);
+  });
+
+  doc.autoTable({
+    startY: y,
+    margin: { left: margin, right: margin },
+    theme: "grid",
+    headStyles: { fillColor: azulEscuro, textColor: [255, 255, 255], fontStyle: "bold", fontSize: 7.5, halign: "center" },
+    styles: { fontSize: 7.5, cellPadding: 2, textColor: cinzaTexto, lineColor: cinzaBorda, lineWidth: 0.2, valign: "middle" },
+    columnStyles: {
+      0: { halign: "center", cellWidth: 9 },
+      1: { halign: "center", cellWidth: 23 },
+      2: { halign: "left", cellWidth: "auto" },
+      3: { halign: "center", cellWidth: 9 },
+      4: { halign: "right", cellWidth: 24 },
+      5: { halign: "right", cellWidth: 24, fontStyle: "bold" },
+      6: { halign: "center", cellWidth: 27, fontStyle: "bold" }
+    },
+    didParseCell: function (hookData) {
+      if (hookData.section === "body" && hookData.column.index === 6) {
+        const valor = String(hookData.cell.raw || "").trim();
+        hookData.cell.styles.textColor = valor.toLowerCase() === "pendente"
+          ? [153, 27, 27]
+          : azulEscuro;
+      }
+    },
+    head: [["Item", "Nº NF", "Material (CADMAT) / Especificações", "Qtd", "Vlr. Unit.\n(c/ Frete)", "Total", "Tombamento"]],
+    body: linhasItensTabela
+  });
+
+  y = doc.lastAutoTable.finalY + 3;
+
+  // Box de Total Geral
+  doc.setFillColor(...azulClaro);
+  doc.setDrawColor(...azulEscuro);
+  doc.roundedRect(margin, y, contentWidth, 9, 1.5, 1.5, "FD");
+  doc.setTextColor(...azulEscuro);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(9.5);
+  doc.text(`Quantidade Total de Bens: ${qtdTotalGeral} un.`, margin + 4, y + 6);
+  doc.text(
+    `VALOR TOTAL GERAL: ${valorTotalGeral.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}`,
+    pageWidth - margin - 4,
+    y + 6,
+    { align: "right" }
+  );
+
+  y += 14;
+
+  
+  // Salva o PDF com o nome do Sequencial
+  doc.save(`Relatorio_Entrada_${seqTexto}.pdf`);
 }
 
 function preencherAnos() {
@@ -2903,6 +3120,208 @@ function desativarModoConsultaCadastro() {
   if (titulo) titulo.innerHTML = "Novo Cadastro de Entrada";
   if (subtitulo) subtitulo.innerHTML = 'Campos marcados com <span class="obrigatorio">*</span> são obrigatórios.';
 }
+
+
+  let avisoTomboChaveAtual = "";
+  let avisoTomboItensAtual = [];
+
+  function dataLocalISOAviso_() {
+    const d = new Date();
+    const ano = d.getFullYear();
+    const mes = String(d.getMonth() + 1).padStart(2, "0");
+    const dia = String(d.getDate()).padStart(2, "0");
+    return `${ano}-${mes}-${dia}`;
+  }
+
+  function escaparHtmlAviso_(valor) {
+    return String(valor == null ? "" : valor)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function lerStorageAviso_(chave) {
+    try {
+      return localStorage.getItem(chave);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function gravarStorageAviso_(chave, valor) {
+    try {
+      localStorage.setItem(chave, valor);
+    } catch (e) {
+      // Navegador com bloqueio de storage; não interrompe o sistema
+    }
+  }
+
+  function limparChavesAntigasAviso_(email, chaveHoje) {
+    try {
+      const prefixo = `aviso_tombo_${email}_`;
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(prefixo) && k !== chaveHoje) {
+          localStorage.removeItem(k);
+        }
+      }
+    } catch (e) {
+      // Ignora erro de acesso ao localStorage
+    }
+  }
+
+  function verificarAvisoTombamentoDiario(diasMinimos = 1) {
+    google.script.run
+      .withSuccessHandler(function(res) {
+        if (!res || !res.sucesso || !res.usuario || !Array.isArray(res.itens) || res.itens.length === 0) {
+          return;
+        }
+
+        const chaveHoje = `aviso_tombo_${res.usuario}_${dataLocalISOAviso_()}`;
+        limparChavesAntigasAviso_(res.usuario, chaveHoje);
+
+        if (lerStorageAviso_(chaveHoje) === "visto") {
+          return;
+        }
+
+        abrirPopupTombamentosPendentes(res.itens, chaveHoje);
+      })
+      .withFailureHandler(function(err) {
+        console.warn("Aviso de tombamento não pôde ser verificado:", err);
+      })
+      .obterMeusTombamentosPendentes(diasMinimos);
+  }
+
+  
+  function abrirPopupTombamentosPendentes(itens, chave) {
+    const overlay = document.getElementById("modalAvisoTomboOverlay");
+    const subtitulo = document.getElementById("avisoTomboSubtitulo");
+    const container = document.getElementById("listaAvisoTomboItens");
+    if (!overlay || !subtitulo || !container) return;
+
+    // Garante ordenação do mais antigo para o mais recente
+    const listaOrdenada = [...itens].sort((a, b) => Number(b.diasAberto || 0) - Number(a.diasAberto || 0));
+    avisoTomboChaveAtual = chave;
+    avisoTomboItensAtual = listaOrdenada;
+
+    const qtdSeq = listaOrdenada.length;
+    subtitulo.textContent = qtdSeq === 1
+      ? "Você possui 1 cadastro há pelo menos 1 dia sem tombamento."
+      : `Você possui ${qtdSeq} cadastros há pelo menos 1 dia sem tombamento.`;
+
+    container.innerHTML = listaOrdenada.map(item => {
+      const seq = String(item.sequencial || "").trim();
+      const dias = Number(item.diasAberto || 0);
+      const critico = dias > 5;
+      const textoDias = dias === 1 ? "há 1 dia" : `há ${dias} dias`;
+      const qtdItens = Number(item.itensSemTombo || 0);
+      const textoItens = qtdItens === 1 ? "1 item sem tombo" : `${qtdItens} itens sem tombo`;
+      const processo = item.processo ? `Proc. ${escaparHtmlAviso_(item.processo)} · ` : "";
+      const dataReg = item.dataRegistro ? `Reg. ${escaparHtmlAviso_(item.dataRegistro)} · ` : "";
+
+      return `
+        <div class="aviso-tombo-item ${critico ? "aviso-tombo-critico" : ""}">
+          <div class="aviso-tombo-item-dados">
+            <div class="aviso-tombo-item-topo">
+              <span class="aviso-tombo-seq">Seq. ${escaparHtmlAviso_(seq)}</span>
+              <span class="aviso-tombo-badge ${critico ? "aviso-tombo-badge-critico" : "aviso-tombo-badge-alerta"}">
+                ${textoDias}
+              </span>
+            </div>
+            <div class="aviso-tombo-item-detalhe">
+              ${processo}${dataReg}${textoItens}
+            </div>
+          </div>
+          <button
+            type="button"
+            class="aviso-tombo-btn-vincular"
+            data-seq="${escaparHtmlAviso_(seq)}"
+          >
+            🏷️ Vincular
+          </button>
+        </div>
+      `;
+    }).join("");
+
+    overlay.classList.remove("hidden");
+
+    const btnPrincipal = document.getElementById("btnResolverMaisAntigoTombo");
+    if (btnPrincipal) btnPrincipal.focus();
+  }
+
+  function fecharModalAvisoTombo() {
+    const overlay = document.getElementById("modalAvisoTomboOverlay");
+    if (overlay) overlay.classList.add("hidden");
+  }
+
+  function dispensarAvisoTomboHoje() {
+    if (avisoTomboChaveAtual) {
+      gravarStorageAviso_(avisoTomboChaveAtual, "visto");
+    }
+    fecharModalAvisoTombo();
+  }
+
+  function irResolverTomboPeloAviso(sequencial) {
+    fecharModalAvisoTombo();
+
+    if (typeof atalhoResolverTombamento === "function") {
+      atalhoResolverTombamento(sequencial);
+      // Fallback caso a aba de tombamento use buscarSequencialTombamento() em vez de buscarItensParaTombamento()
+      if (typeof buscarItensParaTombamento !== "function" && typeof buscarSequencialTombamento === "function") {
+        buscarSequencialTombamento();
+      }
+    } else if (typeof irParaVincularTombamento === "function") {
+      irParaVincularTombamento(sequencial);
+    }
+  }
+
+  // Liga eventos do modal assim que o DOM estiver pronto
+  document.addEventListener("DOMContentLoaded", function() {
+    const overlay = document.getElementById("modalAvisoTomboOverlay");
+    const container = document.getElementById("listaAvisoTomboItens");
+    const btnFechar = document.getElementById("btnFecharAvisoTombo");
+    const btnDispensar = document.getElementById("btnDispensarAvisoTombo");
+    const btnMaisAntigo = document.getElementById("btnResolverMaisAntigoTombo");
+
+    if (btnFechar) btnFechar.addEventListener("click", dispensarAvisoTomboHoje);
+    if (btnDispensar) btnDispensar.addEventListener("click", dispensarAvisoTomboHoje);
+
+    if (btnMaisAntigo) {
+      btnMaisAntigo.addEventListener("click", function() {
+        if (avisoTomboItensAtual.length > 0) {
+          irResolverTomboPeloAviso(avisoTomboItensAtual[0].sequencial);
+        }
+      });
+    }
+
+    if (container) {
+      container.addEventListener("click", function(e) {
+        const btn = e.target.closest(".aviso-tombo-btn-vincular");
+        if (btn && btn.dataset.seq) {
+          irResolverTomboPeloAviso(btn.dataset.seq);
+        }
+      });
+    }
+
+    if (overlay) {
+      overlay.addEventListener("click", function(e) {
+        if (e.target === overlay) dispensarAvisoTomboHoje();
+      });
+    }
+
+    document.addEventListener("keydown", function(e) {
+      if (e.key === "Escape" && overlay && !overlay.classList.contains("hidden")) {
+        dispensarAvisoTomboHoje();
+      }
+    });
+
+    // Dispara a checagem de forma assíncrona sem travar o carregamento do menu inicial
+    setTimeout(function() {
+      verificarAvisoTombamentoDiario(1);
+    }, 800);
+  });
 
 
 </script>

@@ -100,7 +100,7 @@
       <div class="grid" style="grid-template-columns: 1fr;">
         <div>
           <label for="fade">Projeto FADE <span class="obrigatorio">*</span></label>
-          <input id="fade" placeholder="Código/Título do Projeto FADE">
+          <input id="fade" placeholder="Código do TTP">
         </div>
       </div>
     </div>
@@ -359,4 +359,65 @@
 <div id="loader" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.8); z-index: 9999; justify-content: center; align-items: center; flex-direction: column;">
   <div class="spinner"></div>
   <p style="color: #1F4E78; font-weight: bold; margin-top: 15px;">Processando...</p>
+</div>
+
+<!-- ================= MODAL: AVISO DIÁRIO DE TOMBAMENTOS PENDENTES ================= -->
+<div
+  id="modalAvisoTomboOverlay"
+  class="aviso-tombo-overlay hidden"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="avisoTomboTitulo"
+>
+  <div class="aviso-tombo-card">
+    <div class="aviso-tombo-header">
+      <div class="aviso-tombo-header-info">
+        <div class="aviso-tombo-icone" aria-hidden="true">🏷️</div>
+        <div>
+          <h3 id="avisoTomboTitulo" class="aviso-tombo-titulo">
+            Tombamentos pendentes de preenchimento
+          </h3>
+          <p id="avisoTomboSubtitulo" class="aviso-tombo-subtitulo"></p>
+        </div>
+      </div>
+      <button
+        type="button"
+        id="btnFecharAvisoTombo"
+        class="aviso-tombo-btn-fechar"
+        title="Fechar e lembrar apenas amanhã"
+        aria-label="Fechar aviso"
+      >
+        &times;
+      </button>
+    </div>
+
+    <div class="aviso-tombo-body">
+      <p class="aviso-tombo-texto">
+        Os registros abaixo foram cadastrados por você e ainda possuem item(ns) sem número de tombamento informado. Clique em <strong>Vincular</strong> para abrir o sequencial diretamente.
+      </p>
+      <div id="listaAvisoTomboItens" class="aviso-tombo-lista"></div>
+    </div>
+
+    <div class="aviso-tombo-footer">
+      <span class="aviso-tombo-nota-rodape">
+        Exibido no máximo 1 vez por dia.
+      </span>
+      <div class="aviso-tombo-acoes">
+        <button
+          type="button"
+          id="btnDispensarAvisoTombo"
+          class="aviso-tombo-btn-secundario"
+        >
+          Lembrar amanhã
+        </button>
+        <button
+          type="button"
+          id="btnResolverMaisAntigoTombo"
+          class="aviso-tombo-btn-primario"
+        >
+          Resolver mais antigo
+        </button>
+      </div>
+    </div>
+  </div>
 </div>

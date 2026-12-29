@@ -223,106 +223,170 @@ function getDadosRelatorioEntrada(sequencial) {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const aba = ss.getSheetByName("ENTRADA");
   if (!aba) return { sucesso: false, message: "Aba ENTRADA não encontrada." };
-  
-  const dados = aba.getDataRange().getValues();
-  const seqBusca = String(sequencial || "").replace(/\D/g, '').trim();
-  
-  // Filtra todas as linhas pertencentes ao Sequencial usando a constante da coluna
+
+  const seqBusca = String(sequencial || "").replace(/\D/g, "").trim();
+  if (!seqBusca) return { sucesso: false };
+
+  const range = aba.getDataRange();
+  const dados = range.getValues();
+  const dadosTexto = range.getDisplayValues();
+  const tz = Session.getScriptTimeZone();
+
   const linhasFiltradas = [];
   for (let i = 1; i < dados.length; i++) {
-    if (String(dados[i][COL.SEQUENCIAL] || "").replace(/\D/g, '').trim() === seqBusca) {
-      linhasFiltradas.push({
-        numLinhaPlanilha: i + 1,
-        r: dados[i]
-      });
+    const seqPlanilha = String(dadosTexto[i][COL.SEQUENCIAL] || dados[i][COL.SEQUENCIAL] || "")
+      .replace(/\D/g, "")
+      .trim();
+    if (seqPlanilha === seqBusca) {
+      linhasFiltradas.push({ r: dados[i], rTxt: dadosTexto[i] });
     }
   }
-  
+
   if (linhasFiltradas.length === 0) return { sucesso: false };
 
   const primeira = linhasFiltradas[0].r;
-  
-  // Captura os códigos originais salvos na planilha via constantes COL
-  const codUg = String(primeira[COL.UG] || "").trim();
-  const codUorg = String(primeira[COL.UORG] || "").trim();
-  const cpfCorresponsavel = String(primeira[COL.CPF_CORRESP] || "").replace(/\D/g, '').trim();
+  const primeiraTxt = linhasFiltradas[0].rTxt;
 
-  // --- BUSCA DA DESCRIÇÃO DA UG ---
-  let descricaoUg = "";
+  const parseNumero = (raw, txt) => {
+    if (typeof raw === "number" && !isNaN(raw)) return raw;
+    let s = String(txt || raw || "").trim().replace(/R\$/g, "").replace(/\s/g, "");
+    if (!s) return 0;
+    if (s.includes(",") && s.includes(".")) {
+      s = s.replace(/\./g, "").replace(",", ".");
+    } else if (s.includes(",")) {
+      s = s.replace(",", ".");
+    }
+    return parseFloat(s) || 0;
+  };
+
+  const formatarData = (raw, txt) => {
+    if (raw instanceof Date && !isNaN(raw.getTime())) {
+      return Utilities.formatDate(raw, tz, "dd/MM/yyyy");
+    }
+    const s = String(txt || raw || "").trim();
+    if (!s) return "";
+    if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+      return s.substring(0, 10).split("-").reverse().join("/");
+    }
+    return s;
+  };
+
+  const codUg = String(primeiraTxt[COL.UG] || "").trim();
+  const codUgEmpenho = String(primeiraTxt[COL.UG_EMPENHO] || "").trim();
+  const codUorg = String(primeiraTxt[COL.UORG] || "").trim();
+  const cpfCorresponsavel = String(primeiraTxt[COL.CPF_CORRESP] || "").replace(/\D/g, "").trim();
+
+  // --- BUSCA DAS DESCRIÇÕES DAS UGs (Registro e Empenho) ---
+  const mapaUgs = {};
   const abaUg = ss.getSheetByName("UG");
-  if (abaUg && codUg) {
-    const dadosUg = abaUg.getDataRange().getValues();
+  if (abaUg && (codUg || codUgEmpenho)) {
+    const dadosUg = abaUg.getDataRange().getDisplayValues();
     for (let u = 1; u < dadosUg.length; u++) {
-      if (String(dadosUg[u][0] || "").trim() === codUg) {
-        const sigla = String(dadosUg[u][2] || "").trim();
-        const desc = String(dadosUg[u][1] || "").trim();
-        descricaoUg = sigla ? `${desc} (${sigla})` : desc;
-        break;
-      }
+      const codigo = String(dadosUg[u][0] || "").trim();
+      if (!codigo) continue;
+      const desc = String(dadosUg[u][1] || "").trim();
+      const sigla = String(dadosUg[u][2] || "").trim();
+      mapaUgs[codigo] = sigla ? `${desc} (${sigla})` : desc;
     }
   }
+  const descricaoUg = codUg ? (mapaUgs[codUg] || "") : "";
+  const descricaoUgEmpenho = codUgEmpenho ? (mapaUgs[codUgEmpenho] || "") : "";
 
   // --- BUSCA DA DESCRIÇÃO DA UORG ---
+  const normalizarCodigo = (v) => {
+    const s = String(v || "").replace(/\u00A0/g, "").replace(/\.0$/, "").trim();
+    if (!s) return "";
+    return /^\d+$/.test(s) ? (s.replace(/^0+/, "") || "0") : s.toUpperCase();
+  };
+
   let descricaoUorg = "";
+  const codUorgNorm = normalizarCodigo(codUorg);
   const abaOrganograma = ss.getSheetByName("ORGANOGRAMA");
-  if (abaOrganograma && codUorg) {
-    const dadosOrg = abaOrganograma.getDataRange().getValues();
+  if (abaOrganograma && codUorgNorm) {
+    const dadosOrg = abaOrganograma.getDataRange().getDisplayValues();
+    // 1ª tentativa: coluna C (UORG SIADS)
     for (let o = 1; o < dadosOrg.length; o++) {
-      if (String(dadosOrg[o][2] || "").trim() === codUorg) { 
-        descricaoUorg = String(dadosOrg[o][1] || "").trim(); 
+      if (normalizarCodigo(dadosOrg[o][2]) === codUorgNorm) {
+        descricaoUorg = String(dadosOrg[o][1] || "").trim();
         break;
+      }
+    }
+    // Fallback: caso algum registro legado tenha salvo o código SIPAC (coluna A)
+    if (!descricaoUorg) {
+      for (let o = 1; o < dadosOrg.length; o++) {
+        if (normalizarCodigo(dadosOrg[o][0]) === codUorgNorm) {
+          descricaoUorg = String(dadosOrg[o][1] || "").trim();
+          break;
+        }
       }
     }
   }
 
-  // --- BUSCA DOS CONTATOS DO CO-RESPONSÁVEL NA ABA SERVIDORES ---
+  // --- BUSCA DOS CONTATOS DO CORRESPONSÁVEL NA ABA SERVIDORES ---
   let emailCorresponsavel = "Não Cadastrado";
   let telefoneCorresponsavel = "Não Cadastrado";
   const abaServidores = ss.getSheetByName("SERVIDORES");
   if (abaServidores && cpfCorresponsavel) {
-    const dadosServidores = abaServidores.getDataRange().getValues();
+    const dadosServidores = abaServidores.getDataRange().getDisplayValues();
     for (let s = 1; s < dadosServidores.length; s++) {
-      const cpfServidor = String(dadosServidores[s][0] || "").replace(/\D/g, '').trim();
+      const cpfServidor = String(dadosServidores[s][0] || "").replace(/\D/g, "").trim();
       if (cpfServidor === cpfCorresponsavel) {
-        emailCorresponsavel = String(dadosServidores[s][7] || "").trim() || "Não Cadastrado";    
-        telefoneCorresponsavel = String(dadosServidores[s][8] || "").trim() || "Não Cadastrado"; 
-        break; 
+        emailCorresponsavel = String(dadosServidores[s][7] || "").trim() || "Não Cadastrado";
+        telefoneCorresponsavel = String(dadosServidores[s][8] || "").trim() || "Não Cadastrado";
+        break;
       }
     }
   }
 
-  // Tratamento seguro para formatação de data de registro (Coluna B)
-  let dataFormatada = "";
-  if (primeira[COL.DOCUMENTODATA_REGISTRO] instanceof Date) {
-    dataFormatada = Utilities.formatDate(primeira[COL.DOCUMENTODATA_REGISTRO], Session.getScriptTimeZone(), "dd/MM/yyyy");
-  } else {
-    dataFormatada = String(primeira[COL.DOCUMENTODATA_REGISTRO] || "").trim();
+  // --- BUSCA DAS DESCRIÇÕES DOS MATERIAIS NA ABA CADMAT ---
+  const mapaCadmat = {};
+  const codigosCadmat = new Set(
+    linhasFiltradas.map(item => String(item.rTxt[COL.CADMAT] || "").trim()).filter(Boolean)
+  );
+  if (codigosCadmat.size > 0) {
+    const nomeAbaCadmat = (typeof CONFIG !== "undefined" && CONFIG.ABAS && CONFIG.ABAS.CADMAT)
+      ? CONFIG.ABAS.CADMAT
+      : "CADMAT";
+    const abaCadmat = ss.getSheetByName(nomeAbaCadmat);
+    if (abaCadmat) {
+      const dadosCadmat = abaCadmat.getDataRange().getDisplayValues();
+      for (let c = 1; c < dadosCadmat.length; c++) {
+        const cod = String(dadosCadmat[c][0] || "").trim();
+        if (codigosCadmat.has(cod)) {
+          mapaCadmat[cod] = String(dadosCadmat[c][1] || "").trim();
+        }
+      }
+    }
   }
 
-  // Mapeia os itens baseados estritamente nas constantes originais mapeadas de colunas
+  const dataProcessoFmt = formatarData(primeira[COL.DATA_PROCESSO], primeiraTxt[COL.DATA_PROCESSO]);
+  const dataRegistroFmt = formatarData(primeira[COL.DATA_REGISTRO], primeiraTxt[COL.DATA_REGISTRO]);
+
   const itensMapeados = linhasFiltradas.map(item => {
     const r = item.r;
-    
-    let vRaw = String(r[COL.VALOR_UNIT_COM_RATEIO] || "0");
-    let vLimpo = vRaw.replace(/[R$\s.]/g, '').replace(',', '.');
-    let vFinal = parseFloat(vLimpo) || 0;
+    const rTxt = item.rTxt;
 
-    let descCompleta = String(r[COL.INFO_COMPLEMENTAR] || "").trim(); 
-    let marca = String(r[COL.MARCA] || "").trim();       
-    if (marca) {
-      descCompleta += " - Marca: " + marca;
-    }
+    const qtd = parseNumero(r[COL.QUANTIDADE], rTxt[COL.QUANTIDADE]);
+    const valorUnit = parseNumero(r[COL.VALOR_UNIT_COM_RATEIO], rTxt[COL.VALOR_UNIT_COM_RATEIO]);
+    const totalBruto = parseNumero(r[COL.TOTAL_ITEM_COM_FRETE], rTxt[COL.TOTAL_ITEM_COM_FRETE]);
+    const valorTotalItem = totalBruto > 0 ? totalBruto : Math.round(valorUnit * qtd * 100) / 100;
 
-    // Busca o tombamento dinâmico da coluna 31 (Coluna AE)
-    let tombamentoReal = String(aba.getRange(item.numLinhaPlanilha, 31).getValue() || "").trim();
+    const codCadmat = String(rTxt[COL.CADMAT] || "").trim();
+    const tombamentoReal = String(rTxt[COL.TOMBAMENTO] || "").trim();
 
     return {
-      ordem: String(r[COL.ORDEM_ITEM_NF] || "").trim(),      
-      cadmat: String(r[COL.CADMAT] || "").trim(),     
-      descricao: descCompleta,                
-      qtd: String(r[COL.QUANTIDADE] || "0").trim(),       
-      valorUnit: vFinal,                      
-      tombamento: tombamentoReal || "Pendente"  
+      ordem: String(rTxt[COL.ORDEM_ITEM_NF] || "").trim(),
+      numeroNF: String(rTxt[COL.NF_NUMERO] || "").trim() || "-",
+      fornecedor: String(rTxt[COL.FORNECEDOR] || "").trim(),
+      cadmat: codCadmat,
+      desc: mapaCadmat[codCadmat] || "",
+      info: String(rTxt[COL.INFO_COMPLEMENTAR] || "").trim(),
+      marca: String(rTxt[COL.MARCA] || "").trim(),
+      conta: String(rTxt[COL.CONTA] || "").trim(),
+      qtd: qtd,
+      valorUnit: valorUnit,
+      valorTotalItem: valorTotalItem,
+      tombamento: tombamentoReal || "Pendente"
     };
   });
 
@@ -330,18 +394,26 @@ function getDadosRelatorioEntrada(sequencial) {
     sucesso: true,
     dados: {
       sequencial: seqBusca,
-      processo: String(primeira[COL.PROCESSO] || "").trim(), 
-      data: dataFormatada,                        
-      tipo: String(primeira[COL.TIPO] || "").trim(),     
+      processo: String(primeiraTxt[COL.PROCESSO] || "").trim(),
+      data: dataProcessoFmt || dataRegistroFmt,
+      dataProcesso: dataProcessoFmt,
+      dataRegistro: dataRegistroFmt,
+      tipo: String(primeiraTxt[COL.TIPO] || "").trim(),
       ug: codUg,
-      ugDescricao: descricaoUg, 
+      ugDescricao: descricaoUg,
       uorg: codUorg,
-      uorgDescricao: descricaoUorg, 
-      beneficiario: String(primeira[COL.BENEFICIARIO] || "").trim(),
-      cpf: String(primeira[COL.CPF] || "").trim(),
-      corresponsavel: String(primeira[COL.CORRESPONSAVEL] || "").trim(),
-      cpfCorresponsavel: String(primeira[COL.CPF_CORRESP] || "").trim(),
-      siapeCorresponsavel: String(primeira[COL.SIAPE_CORRESP] || "").trim(),
+      uorgDescricao: descricaoUorg,
+      empenho: String(primeiraTxt[COL.EMPENHO] || "").trim(),
+      ugEmpenho: codUgEmpenho,
+      ugEmpenhoDescricao: descricaoUgEmpenho,
+      edital: String(primeiraTxt[COL.EDITAL] || "").trim(),
+      beneficiario: String(primeiraTxt[COL.BENEFICIARIO] || "").trim(),
+      cpf: String(primeiraTxt[COL.CPF] || "").trim(),
+      siape: String(primeiraTxt[COL.SIAPE] || "").trim(),
+      fade: String(primeiraTxt[COL.TTP] || "").trim(),
+      corresponsavel: String(primeiraTxt[COL.CORRESPONSAVEL] || "").trim(),
+      cpfCorresponsavel: String(primeiraTxt[COL.CPF_CORRESP] || "").trim(),
+      siapeCorresponsavel: String(primeiraTxt[COL.SIAPE_CORRESP] || "").trim(),
       emailCorresponsavel: emailCorresponsavel,
       telefoneCorresponsavel: telefoneCorresponsavel,
       itens: itensMapeados
@@ -553,5 +625,66 @@ function salvarNLRegistro(dadosSalvar) {
     return { sucesso: false, message: e.message };
   } finally {
     lock.releaseLock();
+  }
+}
+
+function obterMeusTombamentosPendentes(diasMinimos = 1) {
+  try {
+    const emailLogado = String(Session.getActiveUser().getEmail() || "").trim().toLowerCase();
+    if (!emailLogado) return { sucesso: true, usuario: "", itens: [] };
+
+    const ss = SpreadsheetApp.getActiveSpreadsheet();
+    const aba = ss.getSheetByName("ENTRADA");
+    if (!aba) throw new Error("Aba 'ENTRADA' não encontrada.");
+
+    const dados = aba.getDataRange().getValues();
+    if (dados.length <= 2) return { sucesso: true, usuario: emailLogado, itens: [] };
+
+    const hoje = new Date();
+    hoje.setHours(0, 0, 0, 0);
+    const msPorDia = 1000 * 60 * 60 * 24;
+    const tz = Session.getScriptTimeZone();
+    const agrupado = {};
+
+    for (let i = 2; i < dados.length; i++) {
+      const linha = dados[i];
+      const seq = String(linha[COL_ENTRADA.SEQUENCIAL] || "").trim();
+      if (!seq) continue;
+
+      const status = String(linha[COL_ENTRADA.STATUS] || "ATIVO").trim().toUpperCase();
+      if (status === "ANULADO") continue;
+
+      const usrLinha = String(linha[COL_ENTRADA.USUARIO] || "").trim().toLowerCase();
+      if (usrLinha !== emailLogado) continue;
+
+      const dataReg = parseDataPlanilha_(linha[COL_ENTRADA.DATA_REGISTRO]);
+      if (!dataReg) continue;
+
+      const dataZero = new Date(dataReg.getFullYear(), dataReg.getMonth(), dataReg.getDate());
+      const diasAberto = Math.floor((hoje - dataZero) / msPorDia);
+      if (diasAberto < diasMinimos) continue;
+
+      const tombo = String(linha[COL_ENTRADA.TOMBAMENTO] || "").trim();
+      const faltaTombo = !tombo || tombo === "-" || tombo.toUpperCase() === "S/N";
+
+      if (!agrupado[seq]) {
+        agrupado[seq] = {
+          sequencial: seq,
+          processo: String(linha[COL_ENTRADA.PROCESSO] || ""),
+          dataRegistro: Utilities.formatDate(dataReg, tz, "dd/MM/yyyy"),
+          diasAberto: diasAberto,
+          itensSemTombo: 0
+        };
+      }
+      if (faltaTombo) agrupado[seq].itensSemTombo++;
+    }
+
+    const itens = Object.values(agrupado)
+      .filter(item => item.itensSemTombo > 0)
+      .sort((a, b) => b.diasAberto - a.diasAberto);
+
+    return { sucesso: true, usuario: emailLogado, itens: itens };
+  } catch (e) {
+    return { sucesso: false, message: e.message };
   }
 }

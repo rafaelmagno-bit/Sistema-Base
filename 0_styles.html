@@ -724,4 +724,291 @@ tr.item-card {
   font-weight: bold;
   margin-left: 3px;
 }
+
+/* ================= POP-UP DIÁRIO DE TOMBAMENTOS PENDENTES ================= */
+.aviso-tombo-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10500;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: avisoTomboFadeIn 0.2s ease;
+}
+
+.aviso-tombo-overlay.hidden {
+  display: none !important;
+}
+
+.aviso-tombo-card {
+  width: 100%;
+  max-width: 580px;
+  background: #ffffff;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 22px 45px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  max-height: 88vh;
+  animation: avisoTomboPopIn 0.22s ease;
+}
+
+.aviso-tombo-header {
+  background: #7f1d1d;
+  color: #ffffff;
+  padding: 16px 20px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aviso-tombo-header-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.aviso-tombo-icone {
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.2rem;
+  flex-shrink: 0;
+}
+
+.aviso-tombo-titulo {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.aviso-tombo-subtitulo {
+  margin: 4px 0 0;
+  font-size: 0.85rem;
+  color: #fecaca;
+  line-height: 1.35;
+}
+
+.aviso-tombo-btn-fechar {
+  background: transparent;
+  border: none;
+  color: #ffffff;
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  opacity: 0.85;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.aviso-tombo-btn-fechar:hover {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.aviso-tombo-body {
+  padding: 16px 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.aviso-tombo-texto {
+  margin: 0 0 12px;
+  font-size: 0.88rem;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.aviso-tombo-lista {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aviso-tombo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-left: 4px solid #d97706;
+  border-radius: 8px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.aviso-tombo-item.aviso-tombo-critico {
+  border-left-color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.aviso-tombo-item-dados {
+  min-width: 0;
+  flex: 1;
+}
+
+.aviso-tombo-item-topo {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.aviso-tombo-seq {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #1F4E78;
+}
+
+.aviso-tombo-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.aviso-tombo-badge-alerta {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #fde68a;
+}
+
+.aviso-tombo-badge-critico {
+  background: #fee2e2;
+  color: #991b1b;
+  border: 1px solid #fca5a5;
+}
+
+.aviso-tombo-item-detalhe {
+  font-size: 0.79rem;
+  color: #64748b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aviso-tombo-btn-vincular {
+  background: #1F4E78;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 7px 12px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+
+.aviso-tombo-btn-vincular:hover {
+  background: #163a5a;
+}
+
+.aviso-tombo-footer {
+  padding: 12px 20px;
+  background: #f8f9fa;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.aviso-tombo-nota-rodape {
+  font-size: 0.75rem;
+  color: #6c757d;
+}
+
+.aviso-tombo-acoes {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.aviso-tombo-btn-secundario {
+  background: #ffffff;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 14px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.aviso-tombo-btn-secundario:hover {
+  background: #f1f5f9;
+}
+
+.aviso-tombo-btn-primario {
+  background: #7f1d1d;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 8px 16px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.aviso-tombo-btn-primario:hover {
+  background: #641515;
+}
+
+@keyframes avisoTomboFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes avisoTomboPopIn {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (max-width: 520px) {
+  .aviso-tombo-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .aviso-tombo-btn-vincular {
+    width: 100%;
+    text-align: center;
+  }
+
+  .aviso-tombo-footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .aviso-tombo-acoes {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .aviso-tombo-acoes button {
+    flex: 1;
+  }
+}
 </style>

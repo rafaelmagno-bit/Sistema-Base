@@ -289,14 +289,24 @@
     if (document.getElementById("data")) document.getElementById("data").value = dados.dataProcesso || "";
 
     // UORG e UG (preenche campos ocultos e visíveis)
-    if (document.getElementById("uorg")) document.getElementById("uorg").value = dados.uorg || "";
-    const buscaUorg = document.getElementById("buscaUorg");
-    if (buscaUorg) {
-      buscaUorg.disabled = false;
-      buscaUorg.value = dados.uorg || "";
-    }
-    if (document.getElementById("ug")) document.getElementById("ug").value = dados.ug || "";
-    if (document.getElementById("buscaUg")) document.getElementById("buscaUg").value = dados.ug || "";
+  if (document.getElementById("uorg")) document.getElementById("uorg").value = dados.uorg || "";
+  const buscaUorg = document.getElementById("buscaUorg");
+  if (buscaUorg) {
+    buscaUorg.disabled = false;
+    const normCodUorg = (v) => {
+      const s = String(v || "").replace(/\u00A0/g, "").replace(/\.0$/, "").trim();
+      if (!s) return "";
+      return /^\d+$/.test(s) ? (s.replace(/^0+/, "") || "0") : s.toUpperCase();
+    };
+    const alvoUorg = normCodUorg(dados.uorg);
+    const itemOrg = (Array.isArray(window.cacheOrganograma) && alvoUorg)
+      ? (window.cacheOrganograma.find(o => normCodUorg(o.uorg) === alvoUorg)
+        || window.cacheOrganograma.find(o => normCodUorg(o.sipac) === alvoUorg))
+      : null;
+    buscaUorg.value = (itemOrg && itemOrg.descricao)
+      ? `${dados.uorg} - ${itemOrg.descricao}`
+      : (dados.uorg || "");
+  }
 
     // 5. Preenche Seção 2: Campos Específicos
     const camposSecao2 = {
